@@ -47,6 +47,23 @@ def wcag_contrast(hex1: str, hex2: str) -> float:
     return round((hi + 0.05) / (lo + 0.05), 2)
 
 
+def infer_layout_role(lname: str, ltype: str, phs: list[dict[str, Any]], idx: int) -> str:
+    low = (lname or "").lower()
+    lt = (ltype or "").lower()
+    ph_types = {str(p.get("type", "")) for p in phs}
+    if lt in ("title", "titleonly") and ("ctrTitle" in ph_types or "title" in low or idx == 0):
+        return "title"
+    if "sec" in lt or "section" in low or "divider" in low:
+        return "section"
+    if "two" in lt or "two" in low or "compar" in low or "2col" in low:
+        return "two_column"
+    if "blank" in lt or "blank" in low or not phs:
+        return "blank"
+    if "title" in ph_types and ("body" in ph_types or "obj" in ph_types or len(phs) >= 2):
+        return "content"
+    return "content" if idx == 1 else "other"
+
+
 def extract_color_hex(el: ET.Element) -> str | None:
     for ch in el:
         if ch.tag.endswith("}srgbClr") and ch.attrib.get("val"):
@@ -126,12 +143,54 @@ def inspect_template(tpl_path: Path) -> dict[str, Any]:
                             "cy": int(ext.attrib.get("cy", 0)),
                         }
                 phs.append({"type": ph.attrib.get("type", "body"), "idx": ph.attrib.get("idx", "0"), "bbox_emu": bbox})
-            layouts_info.append({"layout_index": idx, "file": lf, "name": lname, "type": ltype, "placeholders": phs})
+            role_guess = infer_layout_role(lname, ltype, phs, idx)
+            layouts_info.append({"layout_index": idx, "file": lf, "name": lname, "type": ltype, "role_guess": role_guess, "placeholders": phs})
+
+        # Build semantic layout map + extract real content layout safe boxes
+        role_map: dict[str, dict[str, Any]] = {}
+        for lo in layouts_info:
+            rg = lo["role_guess"]
+            if rg not in role_map and rg in ("title", "section", "content", "two_column", "blank"):
+                role_map[rg] = {"layout_index": lo["layout_index"], "name": lo["name"], "type": lo["type"]}
+        if "title" not in role_map and layouts_info:
+            role_map["title"] = {"layout_index": 0, "name": layouts_info[0]["name"], "type": layouts_info[0]["type"]}
+        if "content" not in role_map and layouts_info:
+            c_idx = 1 if len(layouts_info) > 1 else 0
+            role_map["content"] = {"layout_index": c_idx, "name": layouts_info[c_idx]["name"], "type": layouts_info[c_idx]["type"]}
+
+        safe_title = {"x": int(cx * 0.055), "y": int(cy * 0.048), "cx": int(cx * 0.89), "cy": int(cy * 0.115)}
+        safe_body = {"x": int(cx * 0.055), "y": int(cy * 0.195), "cx": int(cx * 0.89), "cy": int(cy * 0.675)}
+        safe_footer = {"x": int(cx * 0.055), "y": int(cy * 0.905), "cx": int(cx * 0.78), "cy": int(cy * 0.055)}
+        safe_snum = {"x": int(cx * 0.85), "y": int(cy * 0.905), "cx": int(cx * 0.10), "cy": int(cy * 0.055)}
+
+        content_lo = layouts_info[role_map["content"]["layout_index"]] if layouts_info else None
+        if content_lo:
+            for ph in content_lo["placeholders"]:
+                bb = ph.get("bbox_emu")
+                if not bb or bb["cx"] <= 0 or bb["cy"] <= 0:
+                    continue
+                pt = ph.get("type", "")
+                if pt == "title":
+                    safe_title = {
+                        "x": max(int(cx * 0.03), min(bb["x"], int(cx * 0.20))),
+                        "y": max(int(cy * 0.02), min(bb["y"], int(cy * 0.14))),
+                        "cx": min(bb["cx"], int(cx * 0.94)),
+                        "cy": max(int(cy * 0.09), min(bb["cy"], int(cy * 0.16))),
+                    }
+                elif pt in ("body", "obj"):
+                    safe_body = {
+                        "x": max(int(cx * 0.03), bb["x"]),
+                        "y": max(safe_title["y"] + safe_title["cy"] + int(cy * 0.02), bb["y"]),
+                        "cx": min(bb["cx"], int(cx * 0.94)),
+                        "cy": min(bb["cy"], int(cy * 0.88) - max(safe_title["y"] + safe_title["cy"] + int(cy * 0.02), bb["y"])),
+                    }
+
+        is_dark_theme = rel_luminance(hex_to_rgb(bg_hex)) < 0.35
 
     aspect = round(cx / max(1, cy), 4)
     return {
         "ok": True,
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "template_path": str(tpl_path),
         "slide_size": {
             "cx_emu": cx,
@@ -145,13 +204,16 @@ def inspect_template(tpl_path: Path) -> dict[str, Any]:
         },
         "master_and_theme_hashes": master_hashes,
         "theme_colors": colors,
+        "effective_bg_hex": bg_hex,
+        "is_dark_theme": is_dark_theme,
         "wcag_contrast_vs_lt1": wcag_matrix,
         "theme_fonts": fonts,
+        "recommended_layout_map": role_map,
         "safe_content_box_emu": {
-            "title": {"x": int(cx * 0.055), "y": int(cy * 0.055), "cx": int(cx * 0.89), "cy": int(cy * 0.12)},
-            "body": {"x": int(cx * 0.055), "y": int(cy * 0.20), "cx": int(cx * 0.89), "cy": int(cy * 0.66)},
-            "footer": {"x": int(cx * 0.055), "y": int(cy * 0.905), "cx": int(cx * 0.78), "cy": int(cy * 0.06)},
-            "slide_num": {"x": int(cx * 0.85), "y": int(cy * 0.905), "cx": int(cx * 0.10), "cy": int(cy * 0.06)},
+            "title": safe_title,
+            "body": safe_body,
+            "footer": safe_footer,
+            "slide_num": safe_snum,
         },
         "aspect_migration_guidance": {
             "target_aspect": "16:9" if abs(aspect - 16 / 9) < 0.05 else ("4:3" if abs(aspect - 4 / 3) < 0.05 else "custom"),

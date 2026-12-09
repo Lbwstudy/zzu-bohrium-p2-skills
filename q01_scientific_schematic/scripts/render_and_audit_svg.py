@@ -105,17 +105,32 @@ def audit_svg(svg_path: Path) -> dict[str, Any]:
     if min_font_px < 6.5:
         warnings.append({"code": "SMALL_FONT_SIZE", "min_font_px": min_font_px})
 
-    # Node bbox extraction, overlap check, canvas clipping check, and traceability check
+    # Node bbox extraction, container bbox extraction, overlap check, canvas clipping check, and traceability check
     node_boxes: list[tuple[str, float, float, float, float]] = []
+    node_container_map: dict[str, str] = {}
+    container_boxes: list[tuple[str, float, float, float, float]] = []
     active_cats: set[str] = set()
     active_rels: set[str] = set()
     untraced_nodes: list[str] = []
     untraced_edges: list[str] = []
     uncertain_elements: list[str] = []
+    inhibition_tbar_violations: list[str] = []
 
     for el in root.iter():
         eid = el.attrib.get("id", "")
-        if el.attrib.get("data-entity-id") and el.attrib.get("data-kind") != "container":
+        if el.attrib.get("data-kind") == "container":
+            cid = el.attrib.get("data-entity-id", eid)
+            dbb = el.attrib.get("data-bbox", "")
+            parts = [p.strip() for p in dbb.split(",")] if dbb else []
+            if len(parts) == 4:
+                try:
+                    cx, cy, cw, ch = (float(p) for p in parts)
+                    container_boxes.append((cid, cx, cy, cx + cw, cy + ch))
+                except ValueError:
+                    pass
+        elif el.attrib.get("data-entity-id") and el.attrib.get("data-kind") != "container":
+            ent_id = el.attrib.get("data-entity-id", eid)
+            node_container_map[ent_id] = el.attrib.get("data-container-id", "").strip()
             cat = el.attrib.get("data-category", "").strip()
             if cat:
                 active_cats.add(cat)
@@ -132,19 +147,25 @@ def audit_svg(svg_path: Path) -> dict[str, Any]:
                     y = float(ch.attrib.get("y", 0)) + ty
                     w = float(ch.attrib.get("width", 0))
                     h = float(ch.attrib.get("height", 0))
-                    node_boxes.append((eid, x, y, x + w, y + h))
+                    node_boxes.append((ent_id, x, y, x + w, y + h))
                     break
                 if ln == "polygon" and ch.attrib.get("id", "").endswith("-shape"):
                     pts = [tuple(map(float, tok.split(","))) for tok in ch.attrib.get("points", "").split() if "," in tok]
                     if pts:
                         xs = [p[0] + tx for p in pts]
                         ys = [p[1] + ty for p in pts]
-                        node_boxes.append((eid, min(xs), min(ys), max(xs), max(ys)))
+                        node_boxes.append((ent_id, min(xs), min(ys), max(xs), max(ys)))
                     break
         elif el.attrib.get("data-edge-id"):
             rel = el.attrib.get("data-relation", "").strip()
             if rel:
                 active_rels.add(rel)
+            if rel == "inhibition":
+                me = el.attrib.get("data-marker-end", "")
+                has_line_term = any(local_name(sub) == "line" for sub in el)
+                has_tbar_ref = "tbar-inhibition" in me or any("tbar-inhibition" in (sub.attrib.get("marker-end", "")) for sub in el)
+                if not (has_line_term or has_tbar_ref):
+                    inhibition_tbar_violations.append(eid)
             sref = el.attrib.get("data-source-ref", "").strip()
             if not sref or sref == "unspecified":
                 untraced_edges.append(eid)
@@ -163,6 +184,29 @@ def audit_svg(svg_path: Path) -> dict[str, Any]:
                 overlaps.append({"a": id1, "b": id2, "overlap_px": [round(ox, 1), round(oy, 1)]})
     if overlaps:
         issues.append({"code": "NODE_OVERLAP", "pairs": overlaps})
+
+    # Check container-vs-external-node collisions (skipping true members & parent containers)
+    cont_collisions: list[dict[str, Any]] = []
+    cont_map = {c[0]: c for c in container_boxes}
+    for nid, nxa, nya, nxb, nyb in node_boxes:
+        ncid = node_container_map.get(nid, "")
+        for cid, cxa, cya, cxb, cyb in container_boxes:
+            if cid == ncid:
+                continue
+            # If node's container is geometrically inside cid (ancestor container), skip
+            if ncid in cont_map:
+                _, mxa, mya, mxb, myb = cont_map[ncid]
+                if mxa >= cxa - 1.0 and mya >= cya - 1.0 and mxb <= cxb + 1.0 and myb <= cyb + 1.0:
+                    continue
+            ox = min(nxb, cxb) - max(nxa, cxa)
+            oy = min(nyb, cyb) - max(nya, cya)
+            if ox > 2.0 and oy > 2.0:
+                cont_collisions.append({"node": nid, "container": cid, "overlap_px": [round(ox, 1), round(oy, 1)]})
+    if cont_collisions:
+        issues.append({"code": "CONTAINER_NODE_COLLISION", "pairs": cont_collisions})
+
+    if inhibition_tbar_violations:
+        issues.append({"code": "INHIBITION_NOT_TBAR", "edges": inhibition_tbar_violations})
 
     # Check canvas boundary clipping
     clipped: list[str] = []

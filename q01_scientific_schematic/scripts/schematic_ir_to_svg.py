@@ -262,6 +262,7 @@ def layout_and_compile(
     font_family: str,
     data_csv: Path | None = None,
 ) -> tuple[str, dict[str, Any]]:
+    font_family = (font_family or DEFAULT_FONT_STACK).replace('"', "'")
     csv_updates = apply_csv_data_binding(ir, data_csv)
 
     preset_name = str(ir.get("preset", "nature")).lower()
@@ -323,9 +324,9 @@ def layout_and_compile(
 
         content_h = len(title_lines) * (fs_node * 1.32) + len(sub_lines) * (fs_sub * 1.30) + (24.0 if val_lbl else 0.0)
         if shape == "diamond":
-            # Rhombus inscribed-box geometry: w_in/W + h_in/H <= 1 guarantees zero text-to-edge collision
-            w = max(210.0, content_w * 1.88 + 28.0)
-            h = max(112.0, content_h * 2.15 + 26.0)
+            # Exact rhombus inscribed-box geometry (w_in/W + h_in/H <= 0.88) for generous corner clearance
+            w = max(240.0, content_w * 2.18 + 44.0)
+            h = max(126.0, content_h * 2.40 + 34.0)
         elif shape == "pill":
             w = max(136.0, content_w + 38.0)
             h = max(54.0, content_h + 22.0)
@@ -588,20 +589,20 @@ def layout_and_compile(
     cont_boxes = recompute_cont_boxes()
 
     # Resolve any overlap between a container border and external/parent-level nodes not inside that container
-    for _pass in range(3):
+    for _pass in range(5):
         moved = False
         for cid, cb in cont_boxes.items():
             for nid, np in node_pos.items():
                 if cid in ancestor_set(node_metrics[nid]["node"].get("container_id")):
                     continue
-                if np["x"] < cb["x"] + cb["w"] + 6.0 and np["x"] + np["w"] > cb["x"] - 6.0:
-                    if np["y"] < cb["y"] + cb["h"] + 16.0 and np["y"] + np["h"] > cb["y"] - 16.0:
+                if np["x"] < cb["x"] + cb["w"] + 12.0 and np["x"] + np["w"] > cb["x"] - 12.0:
+                    if np["y"] < cb["y"] + cb["h"] + 22.0 and np["y"] + np["h"] > cb["y"] - 22.0:
                         nc_y = np["y"] + np["h"] / 2.0
                         cc_y = cb["y"] + cb["h"] / 2.0
                         if nc_y <= cc_y:
-                            np["y"] = round(cb["y"] - np["h"] - 20.0, 1)
+                            np["y"] = round(cb["y"] - np["h"] - 28.0, 1)
                         else:
-                            np["y"] = round(cb["y"] + cb["h"] + 20.0, 1)
+                            np["y"] = round(cb["y"] + cb["h"] + 28.0, 1)
                         moved = True
         if moved:
             cont_boxes = recompute_cont_boxes()
@@ -757,9 +758,12 @@ def layout_and_compile(
         dash = ' stroke-dasharray="6,4"' if str(c.get("style", "solid")) == "dashed" else ""
         fill_opacity = "0.35" if cont_depths.get(cid, 0) == 0 else "0.55"
         sref = format_source_ref(c.get("source_refs"))
+        plbl = str(c.get("panel_label", "")).strip()
+        plbl_attr = f' data-panel-label="{xml_escape(plbl)}"' if plbl else ""
         svg_lines.append(
             f'    <g id="container-{xml_escape(cid)}" data-entity-id="{xml_escape(cid)}" '
-            f'data-kind="container" data-verification="{xml_escape(str(c.get("verification", "verified")))}" '
+            f'data-kind="container" data-bbox="{b["x"]},{b["y"]},{b["w"]},{b["h"]}"{plbl_attr} '
+            f'data-verification="{xml_escape(str(c.get("verification", "verified")))}" '
             f'data-source-ref="{xml_escape(sref)}">'
         )
         svg_lines.append(
@@ -768,8 +772,20 @@ def layout_and_compile(
             f'fill="{tok["fill"]}" fill-opacity="{fill_opacity}" stroke="{tok["stroke"]}" '
             f'stroke-width="1.35"{dash}/>'
         )
+        hdr_x = b["x"] + 12.0
+        if plbl:
+            svg_lines.append(
+                f'      <rect x="{b["x"] + 8.0:.1f}" y="{b["y"] + 6.0:.1f}" width="18" height="17" rx="4" '
+                f'fill="{tok["stroke"]}"/>'
+            )
+            svg_lines.append(
+                f'      <text id="container-{xml_escape(cid)}-panel" x="{b["x"] + 17.0:.1f}" y="{b["y"] + 18.2:.1f}" '
+                f'text-anchor="middle" font-family="{xml_escape(font_family)}" font-size="{fs_cont:.1f}" '
+                f'font-weight="700" fill="#FFFFFF">{xml_escape(plbl)}</text>'
+            )
+            hdr_x = b["x"] + 32.0
         svg_lines.append(
-            f'      <text id="container-{xml_escape(cid)}-label" x="{b["x"] + 12.0:.1f}" y="{b["y"] + 18.0:.1f}" '
+            f'      <text id="container-{xml_escape(cid)}-label" x="{hdr_x:.1f}" y="{b["y"] + 18.2:.1f}" '
             f'font-family="{xml_escape(font_family)}" font-size="{fs_cont:.1f}" font-weight="600" '
             f'fill="{tok["text"]}">{xml_escape(str(c.get("label", cid)))}</text>'
         )
@@ -906,37 +922,63 @@ def layout_and_compile(
         svg_lines.append(
             f'    <g id="edge-{xml_escape(eid)}" data-edge-id="{xml_escape(eid)}" '
             f'data-source="{xml_escape(src)}" data-target="{xml_escape(dst)}" '
-            f'data-relation="{xml_escape(rel)}" data-verification="{xml_escape(verif)}" '
-            f'data-source-ref="{xml_escape(sref)}">'
+            f'data-relation="{xml_escape(rel)}" data-marker-end="{xml_escape(str(rst.get("marker_end", "")))}" '
+            f'data-verification="{xml_escape(verif)}" data-source-ref="{xml_escape(sref)}">'
         )
         svg_lines.append(
             f'      <path id="edge-{xml_escape(eid)}-path" d="{path_d}" fill="none" '
             f'stroke="{stroke}" stroke-width="{sw}" stroke-linecap="round"{dash}{m_start}{m_end}/>'
         )
-        # Explicit inline vector terminal geometry so arrowheads & inhibition T-bars render in 100% of SVG engines (including MuPDF)
+        # Explicit inline vector terminal geometry (BOTH start & end) so arrows, T-bars, diamonds & double arrows render identically in 100% of SVG engines
         end_ang = 0.0
+        start_ang = math.pi
         if routed_top_fb:
             end_ang = math.pi / 2.0
+            start_ang = math.pi
         elif st1 == st2:
             end_ang = math.pi / 2.0 if c1y < c2y else -math.pi / 2.0
+            start_ang = -end_ang
         elif direction == "LR" and st1 > st2:
             end_ang = -math.pi / 2.0
+            start_ang = -math.pi / 2.0
         elif direction == "LR":
             end_ang = 0.0
+            start_ang = math.pi
         else:
             end_ang = math.pi / 2.0 if c1y <= c2y else -math.pi / 2.0
-        ux, uy = math.cos(end_ang), math.sin(end_ang)
-        px_n, py_n = -uy, ux
-        if rst.get("marker_end") == "tbar-inhibition":
-            tx1, ty1 = x2 + px_n * 7.0, y2 + py_n * 7.0
-            tx2, ty2 = x2 - px_n * 7.0, y2 - py_n * 7.0
-            svg_lines.append(f'      <line x1="{tx1:.1f}" y1="{ty1:.1f}" x2="{tx2:.1f}" y2="{ty2:.1f}" stroke="{stroke}" stroke-width="2.6" stroke-linecap="round"/>')
-        elif rst.get("marker_end"):
-            bx, by = x2 - ux * 9.0, y2 - uy * 9.0
-            p_left = f"{bx + px_n * 4.5:.1f},{by + py_n * 4.5:.1f}"
-            p_right = f"{bx - px_n * 4.5:.1f},{by - py_n * 4.5:.1f}"
-            fill_a = "#FFFFFF" if rel == "uncertain" else stroke
-            svg_lines.append(f'      <polygon points="{x2:.1f},{y2:.1f} {p_left} {p_right}" fill="{fill_a}" stroke="{stroke}" stroke-width="1.1"/>')
+            start_ang = -end_ang
+
+        def inline_terminal(m_id: str, tx: float, ty: float, ang: float, col: str) -> str:
+            ux, uy = math.cos(ang), math.sin(ang)
+            px_n, py_n = -uy, ux
+            if m_id == "tbar-inhibition":
+                return (
+                    f'      <line x1="{tx + px_n * 7.2:.1f}" y1="{ty + py_n * 7.2:.1f}" '
+                    f'x2="{tx - px_n * 7.2:.1f}" y2="{ty - py_n * 7.2:.1f}" '
+                    f'stroke="{col}" stroke-width="2.8" stroke-linecap="round"/>'
+                )
+            if m_id == "diamond-open":
+                mx, my = tx - ux * 5.0, ty - uy * 5.0
+                bx, by = tx - ux * 10.0, ty - uy * 10.0
+                pts = f"{tx:.1f},{ty:.1f} {mx + px_n * 4.2:.1f},{my + py_n * 4.2:.1f} {bx:.1f},{by:.1f} {mx - px_n * 4.2:.1f},{my - py_n * 4.2:.1f}"
+                return f'      <polygon points="{pts}" fill="#FFFFFF" stroke="{col}" stroke-width="1.4"/>'
+            if m_id == "arrow-temporal":
+                bx, by = tx - ux * 8.5, ty - uy * 8.5
+                return (
+                    f'      <polyline points="{bx + px_n * 4.5:.1f},{by + py_n * 4.5:.1f} {tx:.1f},{ty:.1f} '
+                    f'{bx - px_n * 4.5:.1f},{by - py_n * 4.5:.1f}" fill="none" stroke="{col}" stroke-width="2.0" '
+                    f'stroke-linecap="round" stroke-linejoin="round"/>'
+                )
+            bx, by = tx - ux * 9.5, ty - uy * 9.5
+            nx, ny = tx - ux * 6.8, ty - uy * 6.8
+            fill_a = "#FFFFFF" if m_id == "arrow-uncertain" else col
+            pts = f"{tx:.1f},{ty:.1f} {bx + px_n * 4.6:.1f},{by + py_n * 4.6:.1f} {nx:.1f},{ny:.1f} {bx - px_n * 4.6:.1f},{by - py_n * 4.6:.1f}"
+            return f'      <polygon points="{pts}" fill="{fill_a}" stroke="{col}" stroke-width="1.1"/>'
+
+        if rst.get("marker_start"):
+            svg_lines.append(inline_terminal(str(rst["marker_start"]), x1, y1, start_ang, stroke))
+        if rst.get("marker_end"):
+            svg_lines.append(inline_terminal(str(rst["marker_end"]), x2, y2, end_ang, stroke))
         elabel = str(e.get("label", "")).strip()
         if rel == "uncertain" and "?" not in elabel:
             elabel = f"? {elabel}".strip()
@@ -991,6 +1033,8 @@ def layout_and_compile(
 
         svg_lines.append(
             f'    <g id="node-{xml_escape(nid)}" data-entity-id="{xml_escape(nid)}" '
+            f'data-container-id="{xml_escape(str(n.get("container_id") or ""))}" '
+            f'data-bbox="{p["x"]},{p["y"]},{p["w"]},{p["h"]}" '
             f'data-category="{xml_escape(str(n.get("category", "")))}" '
             f'data-category-label="{xml_escape(m["cat_label"])}"'
             f'{val_attr} data-verification="{xml_escape(verif)}" data-source-ref="{xml_escape(sref)}">'
@@ -1094,8 +1138,18 @@ def layout_and_compile(
         })
     svg_lines.append("  </g>")
 
-    # Layer 5: Annotations (footers / header notes)
+    # Layer 5: Annotations (footers + optional physical scale bar)
     svg_lines.append('  <g id="layer-annotations">')
+    scale_bar = ir.get("scale_bar")
+    if isinstance(scale_bar, dict) and scale_bar.get("label"):
+        sb_x = canvas_w - margin - 86.0
+        sb_y = margin + 22.0
+        svg_lines.append(f'    <g id="schematic-scale-bar" data-scale-bar="true" data-source-ref="{xml_escape(str(scale_bar.get("source_ref", "")))}">')
+        svg_lines.append(f'      <line x1="{sb_x:.1f}" y1="{sb_y:.1f}" x2="{sb_x + 56.0:.1f}" y2="{sb_y:.1f}" stroke="#0F172A" stroke-width="2.4"/>')
+        svg_lines.append(f'      <line x1="{sb_x:.1f}" y1="{sb_y - 3.5:.1f}" x2="{sb_x:.1f}" y2="{sb_y + 3.5:.1f}" stroke="#0F172A" stroke-width="1.5"/>')
+        svg_lines.append(f'      <line x1="{sb_x + 56.0:.1f}" y1="{sb_y - 3.5:.1f}" x2="{sb_x + 56.0:.1f}" y2="{sb_y + 3.5:.1f}" stroke="#0F172A" stroke-width="1.5"/>')
+        svg_lines.append(f'      <text x="{sb_x + 28.0:.1f}" y="{sb_y - 6.0:.1f}" text-anchor="middle" font-family="{xml_escape(font_family)}" font-size="{fs_foot:.1f}" font-weight="600" fill="#0F172A">{xml_escape(str(scale_bar["label"]))}</text>')
+        svg_lines.append("    </g>")
     fy = legend_y + legend_h + 15.0
     for ann in footer_notes:
         aid = str(ann.get("id", "ann"))
@@ -1154,17 +1208,31 @@ def layout_and_compile(
         for rel, ix, iy in rel_placed:
             rst = relation_styles.get(rel, {"stroke": "#1F2937", "stroke_width": 1.6, "marker_end": "arrow-solid"})
             ry = row_y1 + iy
+            r_col = str(rst.get("stroke", "#1F2937"))
             dash = f' stroke-dasharray="{rst["dasharray"]}"' if rst.get("dasharray") else ""
-            m_end = f' marker-end="url(#{rst["marker_end"]})"' if rst.get("marker_end") else ""
-            m_start = f' marker-start="url(#{rst["marker_start"]})"' if rst.get("marker_start") else ""
+            m_end_id = str(rst.get("marker_end") or "")
+            m_start_id = str(rst.get("marker_start") or "")
+            ly_mid = ry - 3.5
             svg_lines.append(
-                f'    <line data-legend-rel="{xml_escape(rel)}" x1="{ix:.1f}" y1="{ry - 3.5:.1f}" '
-                f'x2="{ix + 28.0:.1f}" y2="{ry - 3.5:.1f}" stroke="{rst.get("stroke", "#1F2937")}" '
-                f'stroke-width="{rst.get("stroke_width", 1.6)}"{dash}{m_start}{m_end}/>'
+                f'    <line data-legend-rel="{xml_escape(rel)}" x1="{ix:.1f}" y1="{ly_mid:.1f}" '
+                f'x2="{ix + 28.0:.1f}" y2="{ly_mid:.1f}" stroke="{r_col}" '
+                f'stroke-width="{rst.get("stroke_width", 1.6)}"{dash}/>'
             )
+            # Explicit inline vector endpoint glyphs on legend relation samples so ALL renderers show T-bars/arrows/diamonds
+            if m_start_id:
+                svg_lines.append(f'    <polygon points="{ix:.1f},{ly_mid:.1f} {ix + 7.5:.1f},{ly_mid - 3.6:.1f} {ix + 5.5:.1f},{ly_mid:.1f} {ix + 7.5:.1f},{ly_mid + 3.6:.1f}" fill="{r_col}"/>')
+            if m_end_id == "tbar-inhibition":
+                svg_lines.append(f'    <line x1="{ix + 28.0:.1f}" y1="{ly_mid - 5.5:.1f}" x2="{ix + 28.0:.1f}" y2="{ly_mid + 5.5:.1f}" stroke="{r_col}" stroke-width="2.4" stroke-linecap="round"/>')
+            elif m_end_id == "diamond-open":
+                svg_lines.append(f'    <polygon points="{ix + 28.0:.1f},{ly_mid:.1f} {ix + 24.0:.1f},{ly_mid - 3.5:.1f} {ix + 20.0:.1f},{ly_mid:.1f} {ix + 24.0:.1f},{ly_mid + 3.5:.1f}" fill="#FFFFFF" stroke="{r_col}" stroke-width="1.3"/>')
+            elif m_end_id == "arrow-temporal":
+                svg_lines.append(f'    <polyline points="{ix + 21.5:.1f},{ly_mid - 3.8:.1f} {ix + 28.0:.1f},{ly_mid:.1f} {ix + 21.5:.1f},{ly_mid + 3.8:.1f}" fill="none" stroke="{r_col}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>')
+            elif m_end_id:
+                fill_l = "#FFFFFF" if m_end_id == "arrow-uncertain" else r_col
+                svg_lines.append(f'    <polygon points="{ix + 28.0:.1f},{ly_mid:.1f} {ix + 20.5:.1f},{ly_mid - 3.6:.1f} {ix + 22.5:.1f},{ly_mid:.1f} {ix + 20.5:.1f},{ly_mid + 3.6:.1f}" fill="{fill_l}" stroke="{r_col}" stroke-width="1.0"/>')
             rlab = str(rst.get("label_en") or rel.title())
             svg_lines.append(
-                f'    <text x="{ix + 34.0:.1f}" y="{ry:.1f}" font-family="{xml_escape(font_family)}" '
+                f'    <text x="{ix + 36.0:.1f}" y="{ry:.1f}" font-family="{xml_escape(font_family)}" '
                 f'font-size="{fs_legend:.1f}" fill="#1E293B">{xml_escape(rlab)}</text>'
             )
     svg_lines.append("  </g>")

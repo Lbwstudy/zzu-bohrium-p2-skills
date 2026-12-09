@@ -24,11 +24,11 @@
 1. **阶段 0 探查 (`scripts/probe_env_and_case.py`)**：自动读取 `/input/case.json`、`task.md`、`environment/resources.yaml` 与真实输入文件，识别 `output_contract` 必需字段、自动路由“新建生成模式”或“已有 SVG 源保真编辑模式”，并调用 `fc-list` 探查真实可用的中英文字体栈与 SVG 渲染后端。
 2. **实体—关系结构化建模 (`references/schematic_grammar.md`)**：强制每个容器、节点、连线携带原文定位 `source_refs`（文件名 + 章节/行号 + 原文摘录）与 `verification`（`verified` / `uncertain`），对 8 类科研交互语义（`causality`, `activation`, `inhibition`, `temporal`, `bidirectional`, `parallel`, `containment`, `uncertain`）实施差异化颜色、线型、端点标记（含抑制钝头 T-bar 与不确定 `?` 标注）编码。
 3. **确定性编译与数据驱动图例 (`scripts/schematic_ir_to_svg.py`)**：
-   - 自动计算中英文保守字符宽度、换行与节点尺寸，支持最多 3 层嵌套容器自底向上包围盒计算与底部反馈独立通道；
-   - 支持 `--data-csv` 直接从数据表刷新节点数值徽章与分类，并自动依据图内实际渲染的分类与关系类型生成 `layer-legend`，彻底杜绝图例脱节；
+   - 自动计算中英文保守字符宽度、换行与菱形内接几何包络，支持最多 3 层嵌套容器自底向上包围盒计算、**外部节点与兄弟容器自动防碰撞避让**、子图编号角标（`panel_label`）与物理比例尺（`scale_bar`），以及顶部/底部双通道反馈路由；
+   - 支持 `--data-csv` 直接从数据表刷新节点数值徽章与分类，并自动依据图内实际渲染的分类与关系类型生成 `layer-legend`（含**跨渲染器通用显式矢量端点符号**，确保 T-bar 抑制、双向箭头与空心菱形在任何 PDF/SVG 引擎中 100% 清晰可见）；
    - 输出 6 层标准语义 SVG（`layer-background` / `layer-containers` / `layer-edges` / `layer-nodes` / `layer-annotations` / `layer-legend`），全部文字保留为可选中 `<text>`，并同步产出 `traceability_map.json`。
-4. **源保真 DOM 编辑 (`scripts/svg_source_edit.py`)**：针对已有 `.svg` 底稿执行定点补丁（`update_text` / `update_attribute` / `update_style` / `move_node` / `add_node` / `add_edge` / `delete_element` / `sync_legend`），完整保留原有 `<defs>`、图层结构与未改动元素坐标，并生成逐项前后对比的 `change_records.json`。
-5. **多后端渲染与确定性审计 (`scripts/render_and_audit_svg.py`) + 契约封包 (`scripts/build_result_json.py`)**：按 `rsvg-convert` → `inkscape` → `cairosvg` → `pymupdf` 优雅降级导出 `.pdf` 与 ≥300 DPI `.png`（按需 `.eps`/`.tiff`），同时自动审计 XML 合法性、6 层结构、可编辑 `<text>`、节点重叠、画布越界、中文字体回退风险与图例同步状态；最终无损保留 `case_id` 及全部 `output_contract` 字段写入 `/app/output/result.json`。
+4. **源保真 DOM 编辑 (`scripts/svg_source_edit.py`)**：针对已有 `.svg` 底稿执行定点补丁（`update_text` / `update_attribute` / `update_style` / `move_node` / `add_node` / `add_edge` / `delete_element` / `sync_legend`）以及无 ID 第三方 SVG 的 `--text-replace`/`--color-map` 替换，完整保留原有 `<defs>`、图层结构与未改动元素坐标，校验 `geometry_sha256` 几何不变性并生成逐项前后对比的 `change_records.json`。
+5. **多后端渲染与确定性审计 (`scripts/render_and_audit_svg.py`) + 契约封包 (`scripts/build_result_json.py`)**：按 `rsvg-convert` → `inkscape` → `cairosvg` → `pymupdf` 优雅降级导出 `.pdf` 与 ≥300 DPI `.png`（按需 `.eps`/`.tiff`），同时自动审计 XML 合法性、6 层结构、可编辑 `<text>`、节点重叠、**容器与外部节点碰撞 (`CONTAINER_NODE_COLLISION`)**、**抑制 T-bar 语义 (`INHIBITION_NOT_TBAR`)**、画布越界、中文字体回退风险、PNG 非空白与图例同步状态；最终无损保留 `case_id` 及全部 `output_contract` 字段写入 `/app/output/result.json`。
 
 ### 适用条件与边界
 - **适用**：科研流程示意图、结构层级图、机制/交互关系图的新建与已有 SVG 源保真修改，兼容 Nature / Science / Cell / IEEE / 中文双语学术版式。

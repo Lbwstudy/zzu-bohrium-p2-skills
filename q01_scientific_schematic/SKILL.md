@@ -125,7 +125,17 @@ python3 "$SKILL_DIR/scripts/build_result_json.py" \
 
 ---
 
-## 3. Exception Handling & Honest Reporting
+## 3. 3-Case Tactical Playbook
+
+| Case Archetype | Required Execution Path | Key Quality Gate |
+| :--- | :--- | :--- |
+| **1. Paper / PDF → New Schematic** | Extract verbatim text/figures → author `schematic_ir.json` with `source_refs` → `schematic_ir_to_svg.py` | 0 `NODE_OVERLAP`, 0 `CONTAINER_NODE_COLLISION`, `INHIBITION_NOT_TBAR` absent |
+| **2. Source-Preserving SVG Edit** | Inspect existing IDs (`probe_env_and_case.py`) → `svg_source_edit.py` (`--patch` or `--text-replace` / `--color-map`) | `geometry_invariant_verified == true`, `sync_legend` inline glyphs intact |
+| **3. Data-Bound Multi-Panel Schematic** | Set `panel_label` (`a`, `b`, ...), optional `scale_bar`, pass `--data-csv` → `render_and_audit_svg.py` | `LEGEND_DESYNC` absent, PNG `non_blank == true`, PDF/PNG/EPS/TIFF verified |
+
+---
+
+## 4. Exception Handling & Honest Reporting
 
 | Failure / Edge Condition | Deterministic Recovery |
 | :--- | :--- |
@@ -137,7 +147,7 @@ python3 "$SKILL_DIR/scripts/build_result_json.py" \
 
 ---
 
-## 4. Bundled Resources
+## 5. Bundled Resources
 
 - `scripts/probe_env_and_case.py`: Environment, font (`fc-list`), renderer, and Harbor case/contract inspector.
 - `scripts/schematic_ir_to_svg.py`: Grounded Entity-Relation IR -> 6-layer editable SVG compiler + CSV live refresh + `traceability_map.json`.

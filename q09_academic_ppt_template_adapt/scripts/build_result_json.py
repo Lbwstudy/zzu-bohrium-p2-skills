@@ -29,18 +29,32 @@ def extract_contract_keys(case_data: dict[str, Any]) -> list[str]:
     return []
 
 
-def _render_adapt_report(result: dict[str, Any], t_con: dict[str, Any], f_aud: dict[str, Any]) -> str:
+def _render_adapt_report(result: dict[str, Any], t_con: dict[str, Any], f_aud: dict[str, Any], a_rep: dict[str, Any]) -> str:
     s = result["template_adaptation_summary"]
     bc = s.get("batch_consistency", {})
+    cm = f_aud.get("content_metrics", {})
     lines = [
         f"# Academic PPT Template Adaptation & Fidelity Report (`{result['case_id']}`)",
         "",
         f"- **Status**: `{result['status']}` | **Slides**: `{s.get('slide_count')}` | **Preview Mode**: `{result['export_checks'].get('preview_mode')}`",
         f"- **Frozen Template Master/Theme Inherited (SHA-256 Byte-Identical)**: `{s.get('template_master_inherited')}`",
         f"- **Target Slide Size**: `{t_con.get('slide_size', {}).get('aspect_label', 'N/A')}` ({t_con.get('slide_size', {}).get('width_mm', '?')} × {t_con.get('slide_size', {}).get('height_mm', '?')} mm)",
+        f"- **Content Preservation**: Tables=`{cm.get('table_count', 0)}`, Figures=`{cm.get('figure_count', 0)}`, Speaker Notes=`{cm.get('notes_coverage_pct', 0)}%`",
         f"- **Batch Consistency**: `{json.dumps(bc, ensure_ascii=False)}`",
         f"- **Audit Passed**: `{result['export_checks'].get('audit_passed')}` (issues=`{len(result['export_checks'].get('issues', []))}`, warnings=`{len(result['export_checks'].get('warnings', []))}`)",
+        "",
+        "## Per-Slide Adaptation Log",
+        "",
+        "| Slide | Role | Layout Used | Title pt | Body pt | Tables | Figures | Max Distortion % | Footer | Notes |",
+        "| :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
+    for sl in a_rep.get("slides", []):
+        lines.append(
+            f"| {sl.get('slide_index')} | `{sl.get('role')}` | {sl.get('layout_used')} | "
+            f"{sl.get('title_pt')} | {sl.get('body_pt') or '-'} | {sl.get('tables_count', 0)} | "
+            f"{sl.get('figures_count', 0)} | {sl.get('figure_distortion_pct', 0.0)}% | "
+            f"{'OK' if sl.get('footer_normalized') else '-'} | {'Yes' if sl.get('has_speaker_notes') else '-'} |"
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -143,7 +157,7 @@ def main() -> int:
     op.parent.mkdir(parents=True, exist_ok=True)
     report_p = op.parent / "template_adaptation_report.md"
     result["artifacts"]["adaptation_audit_report"] = str(report_p)
-    report_p.write_text(_render_adapt_report(result, t_con, f_aud), encoding="utf-8")
+    report_p.write_text(_render_adapt_report(result, t_con, f_aud, a_rep), encoding="utf-8")
     op.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"ok": True, "out": str(op), "report": str(report_p), "status": status, "contract_keys_preserved": contract_keys}, ensure_ascii=False, indent=2))
     return 0

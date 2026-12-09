@@ -89,10 +89,10 @@ python3 "$SKILL_DIR/scripts/audit_template_fidelity.py" \
 Verify ALL hard checks pass (`ok == true`):
 1. `template_master_inherited == true` (SHA-256 of `slideMaster` & `theme` preserved)
 2. `batch_consistency.title_jitter_mm` ≤ 2.0 mm across ALL content slides
-3. `unique_font_profiles == 1` and `slides_missing_footer == []`
-4. Zero `WCAG_CONTRAST_FAILURE`, zero `IMAGE_ASPECT_DISTORTION`, zero `TEXT_OVERFLOW_RISK`, and `EXPORT_PAGE_COUNT_MISMATCH` absent.
+3. `unique_font_profiles == 1` (both Latin and East Asian `a:ea` fonts set) and `slides_missing_footer == []`
+4. Zero shape-fill-aware `WCAG_CONTRAST_FAILURE`, zero `IMAGE_ASPECT_DISTORTION`, zero `TEXT_OVERFLOW_RISK`, zero `SOURCE_CONTENT_LOSS` (tables/figures/slides preserved when `--source-pptx` is passed), and `EXPORT_PAGE_COUNT_MISMATCH` absent.
 
-Visually inspect `/app/output/slide_previews/slide_*.png` across early, middle, and final slides to confirm zero clipping or font substitution.
+Visually inspect `/app/output/slide_previews/slide_*.png` across early, middle, and final slides to confirm zero clipping, intact tables/figures, or font substitution.
 
 ### Phase 4: Package Harbor Contract Output (`/app/output/result.json`)
 ```bash
