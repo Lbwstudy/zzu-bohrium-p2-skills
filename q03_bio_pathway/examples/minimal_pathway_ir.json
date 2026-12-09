@@ -1,0 +1,155 @@
+{
+  "_example_notice": "[EXAMPLE ONLY] Synthetic EGFR-PI3K-AKT-mTOR signaling pathway for interface demonstration; never submit as a real case answer.",
+  "title": "Synthetic Example: Receptor Tyrosine Kinase (RTK) Signaling & Negative Feedback",
+  "subtitle": "[EXAMPLE ONLY] Illustrates membrane docking, PTM badges, nuclear translocation, expression encoding, and feedback routing",
+  "preset": "Nature",
+  "species": "human",
+  "compartments": [
+    {"id": "extracellular", "label": "Extracellular Space"},
+    {"id": "plasma_membrane", "label": "Plasma Membrane (Lipid Bilayer)"},
+    {"id": "cytoplasm", "label": "Cytoplasm"},
+    {"id": "nucleus", "label": "Nucleus"}
+  ],
+  "data_encoding": {
+    "enabled": true,
+    "metric_name": "log2FC (Treated vs. Ctrl)",
+    "vmin": -2.0,
+    "vmax": 2.0,
+    "source_ref": "example_table.csv:col=log2FC"
+  },
+  "nodes": [
+    {
+      "id": "egf",
+      "label": "EGF",
+      "subtitle": "Extracellular ligand",
+      "entity_type": "small_molecule",
+      "compartment": "extracellular",
+      "col": 1,
+      "source_ref": "example_text:sec1"
+    },
+    {
+      "id": "drug_inh",
+      "label": "RTK-Inh",
+      "subtitle": "Small-molecule inhibitor",
+      "entity_type": "small_molecule",
+      "compartment": "extracellular",
+      "col": 2,
+      "source_ref": "example_text:sec1"
+    },
+    {
+      "id": "egfr",
+      "label": "EGFR",
+      "subtitle": "RTK dimer",
+      "entity_type": "receptor",
+      "compartment": "plasma_membrane",
+      "col": 1,
+      "ptm_badges": ["P"],
+      "data_value": 1.6,
+      "sig": "**",
+      "source_ref": "example_text:sec2;example_table.csv:row=2"
+    },
+    {
+      "id": "pi3k",
+      "label": "PI3K",
+      "subunits": ["p85", "p110"],
+      "entity_type": "complex",
+      "compartment": "cytoplasm",
+      "row": 0,
+      "col": 0,
+      "source_ref": "example_text:sec2"
+    },
+    {
+      "id": "pten",
+      "label": "PTEN",
+      "subtitle": "PIP3 phosphatase",
+      "entity_type": "protein",
+      "compartment": "cytoplasm",
+      "row": 0,
+      "col": 2,
+      "data_value": -1.4,
+      "sig": "*",
+      "source_ref": "example_text:sec2;example_table.csv:row=3"
+    },
+    {
+      "id": "akt1",
+      "label": "AKT1",
+      "subtitle": "Ser473/Thr308",
+      "entity_type": "protein",
+      "compartment": "cytoplasm",
+      "row": 1,
+      "col": 0,
+      "ptm_badges": ["P"],
+      "data_value": 1.8,
+      "sig": "***",
+      "source_ref": "example_text:sec3;example_table.csv:row=4"
+    },
+    {
+      "id": "mtorc1",
+      "label": "mTORC1",
+      "subunits": ["mTOR", "Raptor"],
+      "entity_type": "complex",
+      "compartment": "cytoplasm",
+      "row": 1,
+      "col": 1,
+      "data_value": 1.2,
+      "source_ref": "example_text:sec3"
+    },
+    {
+      "id": "s6k1",
+      "label": "S6K1",
+      "subtitle": "Ribosomal kinase",
+      "entity_type": "protein",
+      "compartment": "cytoplasm",
+      "row": 1,
+      "col": 2,
+      "ptm_badges": ["P"],
+      "source_ref": "example_text:sec3"
+    },
+    {
+      "id": "foxo3",
+      "label": "FOXO3",
+      "subtitle": "Transcription factor",
+      "entity_type": "protein",
+      "compartment": "nucleus",
+      "row": 0,
+      "col": 0,
+      "data_value": -1.1,
+      "source_ref": "example_text:sec4"
+    },
+    {
+      "id": "ccnd1_gene",
+      "label": "CCND1",
+      "subtitle": "Cell-cycle target gene",
+      "entity_type": "gene",
+      "compartment": "nucleus",
+      "row": 0,
+      "col": 1,
+      "data_value": 1.5,
+      "sig": "**",
+      "source_ref": "example_text:sec4;example_table.csv:row=5"
+    },
+    {
+      "id": "prolif",
+      "label": "Cell Proliferation",
+      "subtitle": "G1/S progression",
+      "entity_type": "process",
+      "compartment": "nucleus",
+      "row": 0,
+      "col": 2,
+      "source_ref": "example_text:sec4"
+    }
+  ],
+  "edges": [
+    {"id": "e1", "source": "egf", "target": "egfr", "interaction": "binding", "label": "Ligand binding", "source_ref": "example_text:sec1"},
+    {"id": "e2", "source": "drug_inh", "target": "egfr", "interaction": "inhibition", "label": "Blocks ATP pocket", "source_ref": "example_text:sec1"},
+    {"id": "e3", "source": "egfr", "target": "pi3k", "interaction": "activation", "label": "Recruits", "source_ref": "example_text:sec2"},
+    {"id": "e4", "source": "pten", "target": "akt1", "interaction": "inhibition", "label": "PIP3->PIP2", "source_ref": "example_text:sec2"},
+    {"id": "e5", "source": "pi3k", "target": "akt1", "interaction": "phosphorylation", "label": "PDK1/PIP3", "source_ref": "example_text:sec3"},
+    {"id": "e6", "source": "akt1", "target": "mtorc1", "interaction": "activation", "label": "Inhibits TSC2", "source_ref": "example_text:sec3"},
+    {"id": "e7", "source": "mtorc1", "target": "s6k1", "interaction": "phosphorylation", "label": "Thr389", "source_ref": "example_text:sec3"},
+    {"id": "e8", "source": "s6k1", "target": "pi3k", "interaction": "feedback_negative", "label": "IRS1 feedback", "source_ref": "example_text:sec3"},
+    {"id": "e9", "source": "akt1", "target": "foxo3", "interaction": "inhibition", "label": "Nuclear export", "source_ref": "example_text:sec4"},
+    {"id": "e10", "source": "mtorc1", "target": "ccnd1_gene", "interaction": "transcription", "label": "Promotes", "source_ref": "example_text:sec4"},
+    {"id": "e11", "source": "ccnd1_gene", "target": "prolif", "interaction": "activation", "source_ref": "example_text:sec4"}
+  ]
+}

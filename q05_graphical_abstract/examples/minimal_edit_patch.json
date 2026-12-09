@@ -1,0 +1,23 @@
+{
+  "_example_notice": "[EXAMPLE ONLY] Source-preserving Graphical Abstract SVG edit patch.",
+  "edit_reason": "Update Day-14 closure KPI label and add reviewer uncertainty note while preserving 4-panel layout",
+  "operations": [
+    {
+      "op": "update_text",
+      "target_id": "kpi-kpi_time-note",
+      "new_text": "Day 14 (n=6 mice)",
+      "source_ref": "revision_note:item1"
+    },
+    {
+      "op": "add_annotation",
+      "text": "Note: Long-term >28d biosafety pending clinical study",
+      "x": 36,
+      "y": 664,
+      "source_ref": "revision_note:item2"
+    },
+    {
+      "op": "sync_legend",
+      "source_ref": "auto_sync_after_patch"
+    }
+  ]
+}

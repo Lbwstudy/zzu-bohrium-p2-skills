@@ -1,0 +1,90 @@
+{
+  "_example_notice": "[EXAMPLE ONLY] Synthetic catalytic hydrogel wound-healing Graphical Abstract IR for interface demonstration; never submit as a real case answer.",
+  "title": "Synthetic Example: Enzyme-Mimetic Hydrogel Accelerates Diabetic Wound Healing",
+  "subtitle": "[EXAMPLE ONLY] Demonstrates 4-panel visual narrative, entity flow, data-bound micro-bar chart, KPI cards, scale bar, and synchronized legend",
+  "preset": "Nature",
+  "layout": "horizontal_4panel",
+  "panels": [
+    {
+      "id": "panel_problem",
+      "role": "problem",
+      "title": "01  Clinical Bottleneck",
+      "headline": "Chronic ROS & hypoxia stall healing",
+      "entity_flow": {
+        "nodes": [
+          {"id": "p_ros", "label": "Excess ROS", "sub": "H2O2 > 150 uM", "entity_type": "molecule", "source_ref": "example_paper:sec1"},
+          {"id": "p_mac", "label": "M1 Macrophage", "sub": "Pro-inflammatory", "entity_type": "cell", "source_ref": "example_paper:sec1"},
+          {"id": "p_fail", "label": "Impaired Closure", "sub": "Biofilm & hypoxia", "entity_type": "outcome", "source_ref": "example_paper:sec1"}
+        ],
+        "edges": [
+          {"source": "p_ros", "target": "p_mac", "kind": "activation", "label": "Triggers", "source_ref": "example_paper:sec1"},
+          {"source": "p_mac", "target": "p_fail", "kind": "activation", "label": "Arrests repair", "source_ref": "example_paper:sec1"}
+        ]
+      },
+      "bullets": [
+        "Hyperglycemia elevates oxidative stress",
+        "Conventional dressings lack O2 supply"
+      ],
+      "source_ref": "example_paper:sec1"
+    },
+    {
+      "id": "panel_method",
+      "role": "method",
+      "title": "02  Nanozyme Hydrogel Strategy",
+      "headline": "Dual-cascade CeO2@GelMA patch",
+      "entity_flow": {
+        "nodes": [
+          {"id": "m_cat", "label": "CeO2 Nanozyme", "sub": "CAT/SOD-like", "entity_type": "material", "source_ref": "example_paper:sec2"},
+          {"id": "m_gel", "label": "Injectable GelMA", "sub": "pH-responsive", "entity_type": "device", "source_ref": "example_paper:sec2"},
+          {"id": "m_o2", "label": "In-situ O2 + M2", "sub": "Scavenges ROS", "entity_type": "cell", "source_ref": "example_paper:sec2"}
+        ],
+        "edges": [
+          {"source": "m_cat", "target": "m_gel", "kind": "binding", "label": "Loaded", "source_ref": "example_paper:sec2"},
+          {"source": "m_gel", "target": "m_o2", "kind": "activation", "label": "H2O2 -> O2", "source_ref": "example_paper:sec2"}
+        ]
+      },
+      "scale_bar": {"label": "200 nm (TEM)", "source_ref": "example_paper:fig2a"},
+      "bullets": [
+        "Decomposes excess H2O2 into O2",
+        "Reprograms M1 -> M2 macrophages"
+      ],
+      "source_ref": "example_paper:sec2"
+    },
+    {
+      "id": "panel_results",
+      "role": "results",
+      "title": "03  Quantitative Outcomes",
+      "headline": "Day-14 wound closure & ROS drop",
+      "bar_chart": {
+        "title": "Day-14 Wound Closure (%)",
+        "unit": "%",
+        "max_value": 100,
+        "series": [
+          {"id": "ctrl", "label": "Control", "value": 52.4, "err": 4.1, "group": "Control", "source_ref": "example_table.csv:row1"},
+          {"id": "gel", "label": "GelMA", "value": 68.7, "err": 3.5, "group": "Hydrogel", "source_ref": "example_table.csv:row2"},
+          {"id": "ceo2_gel", "label": "CeO2@Gel", "value": 94.2, "err": 2.3, "sig": "***", "group": "Nanozyme+Gel", "source_ref": "example_table.csv:row3"}
+        ]
+      },
+      "kpi_cards": [
+        {"id": "kpi_ros", "label": "ROS Reduction", "value": "-76.5%", "note": "p < 0.001", "source_ref": "example_table.csv:row4"},
+        {"id": "kpi_angio", "label": "CD31+ Vessels", "value": "2.8x", "note": "vs Control", "source_ref": "example_table.csv:row5"}
+      ],
+      "source_ref": "example_table.csv"
+    },
+    {
+      "id": "panel_conclusion",
+      "role": "conclusion",
+      "title": "04  Conclusion & Impact",
+      "headline": "Self-oxygenating chronic wound therapy",
+      "kpi_cards": [
+        {"id": "kpi_time", "label": "Closure Gain", "value": "+41.8%", "note": "Day 14 vs Ctrl", "source_ref": "example_table.csv:row3"}
+      ],
+      "bullets": [
+        "Couples ROS scavenging with O2 release",
+        "Restores angiogenesis & collagen matrix",
+        "Translational dressing for diabetic ulcers"
+      ],
+      "source_ref": "example_paper:sec4"
+    }
+  ]
+}

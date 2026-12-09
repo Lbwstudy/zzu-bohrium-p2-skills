@@ -1,0 +1,28 @@
+{
+  "_example_notice": "[EXAMPLE ONLY] Source-preserving biological pathway SVG edit patch.",
+  "edit_reason": "Update inhibitor label and annotate uncertain regulatory cross-talk while preserving layout",
+  "operations": [
+    {
+      "op": "update_text",
+      "target_id": "node-drug_inh-title",
+      "new_text": "Osimertinib",
+      "source_ref": "revision_note:item1"
+    },
+    {
+      "op": "add_edge",
+      "edge": {
+        "id": "e_uncertain",
+        "source_node_id": "node-s6k1",
+        "target_node_id": "node-prolif",
+        "interaction": "uncertain",
+        "label": "Hypothesized?",
+        "verification": "uncertain",
+        "source_ref": "revision_note:item2"
+      }
+    },
+    {
+      "op": "sync_legend",
+      "source_ref": "auto_sync_after_patch"
+    }
+  ]
+}
