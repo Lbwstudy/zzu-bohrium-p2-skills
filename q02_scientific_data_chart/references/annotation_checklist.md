@@ -1,6 +1,6 @@
 # Scientific Data Chart 6-Checkpoint Quality & Traceability Checklist
 
-Use this checklist before finalizing any generated or edited figure for **Challenge 2 (`source_value_chart`)**. Every item corresponds to a deterministic check in `scripts/audit_chart_fidelity.py` or a mandatory visual inspection step.
+Use this checklist before finalizing any generated or edited figure for **Challenge 2 (`source_value_chart`)**. Every item corresponds to a deterministic check in `scripts/audit_chart_annotations.py` or a mandatory visual inspection step.
 
 ---
 
@@ -32,15 +32,15 @@ Use this checklist before finalizing any generated or edited figure for **Challe
 - [ ] Legend items match plotted data series 1-to-1 in label, color, marker, and line style.
 
 ## Checkpoint 5: Bidirectional Source Traceability & Editable Source (双向追溯与可编辑源文件)
-- [ ] `source_traceability.json` records source file SHA-256 hashes, exact sheet/column names, both 0-based `row_indices` and 1-based `source_rows_1based`, raw values, `n`, plotted aggregates, and error values.
+- [ ] `source_mapping.json` records source file SHA-256 hashes, exact sheet/column names, exact 1-based `source_rows`, raw values, `n`, plotted aggregates, and error values.
 - [ ] Bidirectional lookup works in both directions:
-  - `element_to_source[trace_id]` -> exact source file, columns, rows, raw values, unit.
-  - `source_to_elements["file::row_i::col"]` -> list of all graphic primitives across all panels referencing that datum.
-- [ ] Editable SVG preserves `<text>` elements (`svg.fonttype = 'none'`), avoids rasterized-image-inside-SVG shortcuts, uses semantic `<g>` layers (`layer-axes`, `layer-data`, `layer-errorbars`, `layer-annotations`, `layer-legend`), and embeds `data-trace-id` attributes.
-- [ ] When restyling an existing SVG via `svg_source_edit.py`, pre-edit and post-edit data geometry SHA-256 fingerprints match (`geometry_invariant_verified: true`) and every change is logged in `change_records.json`.
+  - `primitives[i]` (`primitive_id`) -> exact `source_file`, `source_sheet`, `source_col`, `source_rows`, `value`, `error_value`, `n`.
+  - `row_to_primitives["file::sheet::row_k"]` -> list of all graphic primitives across all panels referencing that datum.
+- [ ] Editable SVG preserves `<text>` elements (`svg.fonttype = 'none'`, zero outlined glyph `<path>` traps), avoids rasterized-image-inside-SVG shortcuts, and embeds `data-source-*` attributes on traced primitives.
+- [ ] When restyling or editing an existing SVG (self-generated or third-party) via `restyle_or_edit_svg.py`, pre-edit and post-edit data geometry SHA-256 fingerprints match (`geometry_invariant_verified: true`) and every change is logged in `change_records.json`.
 
 ## Checkpoint 6: Export Specifications & Rendering QA (投稿级导出与视觉核查)
 - [ ] SVG parses as well-formed XML with explicit physical dimensions (`mm`) and `viewBox`.
 - [ ] PDF uses TrueType font embedding (`pdf.fonttype = 42`) and non-empty vector streams.
 - [ ] Raster exports (PNG/TIFF) meet target resolution (`>= 300 DPI`, `600 DPI` for fine line art), match requested background opacity (`transparent_bg`), and have zero clipped text or missing CJK glyphs (no `□□` tofu boxes).
-- [ ] If any requested export format cannot be generated due to missing system dependencies, the limitation is honestly disclosed in `repro_manifest.json` and `result.json -> uncertainty` rather than silently omitted or faked.
+- [ ] If any requested export format cannot be generated due to missing system dependencies, the limitation is honestly disclosed in `chart_provenance_report.md` and `result.json -> uncertainty` rather than silently omitted or faked.

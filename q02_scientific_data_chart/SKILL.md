@@ -2,35 +2,47 @@
 name: scientific-data-chart-skill
 description: >-
   Generate, restyle, audit, and export publication-grade scientific data charts
-  (bar, grouped/stacked bar, line with SD/SEM/CI95 error bars or bands, scatter,
-  boxplot, heatmap, and multi-panel figures) directly bound to real CSV/TSV/XLSX/JSON
-  source tables. Enforces zero-fabrication data mapping, exact bidirectional
-  primitive-to-source-row traceability, reusable journal style presets (Nature,
-  Science, Cell, IEEE, Academic_CJK), independent raw-table numerical & annotation
-  verification (units, error bar definition, sample size n, scientific entity
-  spelling, legend alignment), source-preserving SVG restyling, and editable
-  vector SVG/PDF/PNG exports under the Bohrium/Harbor runtime contract.
+  (bar/grouped bar with raw-replicate overlay, stacked bar, line with SD/SEM/CI95
+  error bars or shaded bands, scatter with OLS trendline, box, violin, paired
+  dot-line, volcano, Kaplan-Meier survival, heatmap, and multi-panel GridSpec
+  figures) directly bound to real CSV/TSV/XLSX (multi-sheet & banner-header)/JSON/MD
+  source tables. Uses a Matplotlib editable-SVG (svg.fonttype='none', pdf.fonttype=42)
+  + pure-SVG dual engine, enforces zero-fabrication data mapping and bidirectional
+  primitive-to-source-row traceability, provides universal source-preserving editing
+  for ANY own or third-party SVG with mathematical geometry-invariance verification,
+  independent multi-sheet raw-table numerical & visual export auditing, and
+  Harbor-compliant result.json + Markdown provenance reports.
 ---
 
 # Scientific Data Chart Generation & Editing Skill (`scientific-data-chart-skill`)
 
-This Skill converts real tabular scientific datasets into **traceable, journal-compliant, natively editable scientific data charts**—and supports **source-preserving journal restyling and annotation editing** without altering bound data semantics.
+This Skill converts real tabular scientific datasets (including multi-sheet Nature/Cell Source Data Excel workbooks and wide replicate matrices) into **traceable, journal-compliant, natively editable scientific data charts**—and supports **universal source-preserving restyling and annotation editing** on both self-generated and arbitrary third-party SVGs without altering bound data geometry.
 
-> **Core Principle**: Visual polish never excuses a mismatched bar height, wrong unit magnitude, misspelled gene/compound name, or untraceable data point. Every graphic primitive MUST compute directly from real source tables, carry exact row-level provenance (`data-source-file`, `data-source-rows`), and pass independent raw-table re-verification.
+> **Core Principle**: Visual polish never excuses a mismatched bar height, wrong unit magnitude, misspelled gene/compound name, outlined non-editable text, or untraceable data point. Every graphic primitive MUST compute directly from real source tables, carry exact row/sheet-level provenance (`data-source-file`, `data-source-sheet`, `data-source-rows`), and pass independent raw-table re-verification.
 
 ---
 
 ## 1. Runtime Contract & Scope Boundaries
 
 - **Skill root**: `${SKILL_DIR:-/skills/weekly-skill}` (fallback: directory containing this `SKILL.md`).
-- **Inputs**: `/input/case.json`, `task.md`, and real data tables (`.csv`, `.tsv`, `.xlsx`, `.json`) plus optional existing `.svg` draft or PDF paper under `/input/`. **Never assume data from case/domain labels—always inspect actual data files.**
-- **Scope**: Data chart generation, journal style adaptation, annotation auditing, bidirectional source-data linkage, and editable vector/raster export. Does **not** alter or choose statistical hypothesis tests (reports significance markers verbatim from source columns/text).
-- **Working & Output directories**: Work in `/app/work`; deliver final editable `.svg`, rendered `.pdf` & ≥300 DPI `.png`, `source_mapping.json`, `chart_audit.json`, optional `change_records.json`, and `/app/output/result.json` (preserving `case_id` and ALL `output_contract` fields).
-- **Budget discipline** (64 requests / 900s): Produce a verified v1 chart early (by Phase 3), then audit and polish in Phase 4–5.
+- **Inputs**: `/input/case.json`, `task.md`, and real data tables (`.csv`, `.tsv`, `.xlsx`, `.xls`, `.json`, `.jsonl`, `.md`) plus optional existing `.svg` draft or PDF paper under `/input/`. **Never assume data from case/domain labels—always inspect actual files.**
+- **Scope**: Data chart generation, journal style adaptation, annotation auditing, bidirectional source-data linkage, universal SVG restyling, and editable vector/raster export. Does **not** invent or choose statistical hypothesis tests (significance markers strictly trace to source columns or input text).
+- **Working & Output directories**: Work in `/app/work`; deliver final editable `.svg`, rendered `.pdf` & ≥300 DPI `.png`, `source_mapping.json`, `chart_audit.json`, `chart_provenance_report.md`, optional `change_records.json`, and `/app/output/result.json` (preserving `case_id` and ALL `output_contract` fields).
+- **Budget discipline** (64 requests / 900s): Profile tables in 1 call (multi-sheet automatic), produce a verified v1 chart early, then visually inspect PNG and polish.
 
 ---
 
-## 2. Deterministic 6-Phase Execution SOP
+## 2. Decision Tree: Choosing the Right Execution Path
+
+| Input / Task Pattern | Recommended Path |
+| :--- | :--- |
+| **Standard or Multi-Panel Scientific Data Table** (CSV/TSV/XLSX/JSON/MD, long or wide replicate format, pre-aggregated summary, or multi-sheet biology Source Data) | **Path A (Declarative Dual Engine)**: `inspect_data_table.py` → `chart_spec.json` → `render_chart.py --engine auto` (uses Matplotlib editable-SVG automatically, pure-SVG fallback) → `audit_chart_annotations.py` → `build_result_json.py`. |
+| **Existing `.svg` to Restyle / Fix Labels / Change Journal Preset** (whether generated by this Skill OR external Matplotlib / R / Inkscape / Illustrator / Prism) | **Path B (Universal Source-Preserving Editor)**: `restyle_or_edit_svg.py --in-svg ... --preset ... --text-replace ... --out-pdf ... --out-png ...` (mathematically proves `geometry_sha256_before == geometry_sha256_after`) → `audit_chart_annotations.py --svg ... --changes ... --png ...`. |
+| **Bespoke / Exotic Plot Geometry** (e.g., dual-y inset, polar/radar, forest plot, custom broken axis not covered by the 11 declarative types) | **Path C (Reusable Matplotlib Helper)**: Import `apply_journal_style` & `save_traceable_figure` from `scripts/mpl_chart_engine.py`, set `artist.set_gid("prim-...")`, emit `source_mapping.json`, then run `audit_chart_annotations.py` & `build_result_json.py`. |
+
+---
+
+## 3. Deterministic 6-Phase Execution SOP
 
 ### Phase 0: Environment, Font & Case Discovery
 ```bash
@@ -39,65 +51,70 @@ python3 "$SKILL_DIR/scripts/probe_env_and_case.py" \
   --case /input/case.json \
   --out /app/work/env_probe.json
 ```
-Check `/app/work/env_probe.json` for `case_id`, `output_contract`, real input tables/SVGs, verified CJK/Latin font stack, and rendering backends.
+Check `/app/work/env_probe.json` for `case_id`, `output_contract`, real input tables/SVGs, verified CJK/Latin font stack, and available backends (`matplotlib`, `openpyxl`, `pymupdf`, `rsvg-convert`, `inkscape`).
 
-### Phase 1: Real Source Table Profiling (Never Guess Schema or Units)
-Run `inspect_data_table.py` on every input CSV/TSV/XLSX/JSON table to profile exact column names, data types, missing values, replicate counts (`n`), min/max magnitudes, and exact scientific entity spellings:
+### Phase 1: Real Source Table Profiling (Multi-Sheet, Banner-Header & Wide-Table Aware)
+Run `inspect_data_table.py` on every input table. For `.xlsx` workbooks, omitting `--sheet` automatically profiles **all sheets** in one call, skips leading single-cell title banners while preserving exact 1-based row numbers, and detects `layout_type` (`long_tidy`, `wide_replicates`, `wide_matrix`, `pre_aggregated`, `volcano`, `survival`):
 
 ```bash
 python3 "$SKILL_DIR/scripts/inspect_data_table.py" \
-  --input /input/<data_table.csv> \
+  --input /input/<data_table.xlsx> \
   --out /app/work/table_profile.json
 ```
-Check `references/annotation_checklist.md` and note:
-1. Exact spelling/case of every gene, protein, species, compound, and treatment group (put into `spec.entities[]` so Phase 4 automatically catches any typo).
-2. Exact measurement units and magnitude prefixes (e.g., `μM` vs `mM`, `%`, `h`, `mg/L`).
-3. Whether error bars represent `sd`, `sem`, or `ci95`, and exact replicate count `n`.
-4. Exact provenance for any significance asterisks (`*`, `**`, `***`) from source p-value columns or paper text (never invent p-values).
+Check `references/annotation_checklist.md` and record:
+1. Exact spelling/case of every gene, protein, species, compound, and treatment group → place into `spec.entities[]`.
+2. Exact measurement units and magnitude prefixes (`μM` vs `mM`, `%`, `mm³`, `h`, `mg/L`).
+3. Whether data are raw replicates (`error`: `sd` / `sem` / `ci95`, set `show_points: true` for biological bar/box/violin plots!) or already pre-aggregated (`y_err_col` + `n_col`).
+4. Exact provenance for any significance markers (`*`, `**`, `***`) from source columns or text.
 
-### Phase 2: Author Declarative Chart Spec (`/app/work/chart_spec.json`) OR Patch Existing SVG
-- **Generate / Re-plot Mode**: Author `/app/work/chart_spec.json` following the schema demonstrated in `$SKILL_DIR/examples/minimal_chart_spec.json` (`[EXAMPLE ONLY]` — never copy example values) and choosing a style preset from `$SKILL_DIR/references/journal_styles.json` (`Nature`, `Science`, `Cell`, `IEEE`, `Academic_CJK`).
-  - Supported panel types: `bar`, `grouped_bar`, `stacked_bar`, `line` (`error_style`: `bar` or `band`), `scatter`, `box`, `heatmap`.
-  - Always populate `x_label`, `x_unit`, `y_label`, `y_unit`, `error`, `error_label`, `show_n: true`, `entities[]`, and `caption`.
-- **Source-Preserving Restyle / Label Edit Mode** (when `/input/` provides an existing `.svg` to restyle or fix labels without changing plotted data): Skip to Phase 3B.
+### Phase 2: Author Declarative Chart Spec (`/app/work/chart_spec.json`)
+Follow `$SKILL_DIR/examples/minimal_chart_spec.json` (`[EXAMPLE ONLY]`) and pick a preset from `$SKILL_DIR/references/journal_styles.json` (`Nature`, `Science`, `Cell`, `IEEE`, `Academic_CJK`).
+- **11 supported panel types**: `bar`, `grouped_bar`, `stacked_bar`, `line` (`error_style`: `bar` or `band`), `scatter` (`trendline: true`), `box`, `violin`, `paired` (`pair_col`), `volcano` (`fc_thresh`, `p_thresh`, `label_col`), `survival` (`event_col`), `heatmap` (`colormap`, `annotate_cells`).
+- **Multi-sheet & Wide-table options per panel**: `"sheet": "Fig3a"`, `"header_row": 3`, `"wide_columns": ["WT", "KO_1", "KO_2"]`, `"id_col": "Gene"`, `"y_err_col": "SD"`, `"n_col": "n"`, `"show_points": true`, `"grid_pos": [row, col, rowspan, colspan]`.
 
 ### Phase 3A: Render Source-Bound Editable SVG + Bidirectional Mapping + PDF/PNG
 ```bash
 python3 "$SKILL_DIR/scripts/render_chart.py" \
   --spec /app/work/chart_spec.json \
   --data-dir /input \
+  --engine auto \
   --out-svg /app/output/chart.svg \
   --out-pdf /app/output/chart.pdf \
   --out-png /app/output/chart.png \
   --out-map /app/output/source_mapping.json \
   --dpi 300
 ```
-*(Pass `--font-family "<recommended_font_family>"` from Phase 0 if CJK text is present.)*
+*(Automatically uses Matplotlib with `svg.fonttype='none'` & `pdf.fonttype=42`, injecting `data-source-*` DOM attributes via post-pass; falls back cleanly to pure-SVG if Matplotlib is absent.)*
 
-### Phase 3B: Source-Preserving Journal Restyle / Label Patch (Edit Mode)
-Switch journal preset (`Nature` / `Science` / `Cell` / `IEEE` / `Academic_CJK`), toggle transparent background, or patch specific text IDs while keeping every bound data coordinate untouched:
+### Phase 3B: Universal Source-Preserving SVG Restyle / Label Edit (Own OR Third-Party SVGs)
+Works on **any** SVG (including ID-less Matplotlib/R/Inkscape exports), switches journal palette via `data-series` or universal chromatic color clustering, patches text by ID (`--text-patch`) or content (`--text-replace`), verifies `geometry_sha256_before == geometry_sha256_after`, and re-exports PDF/PNG directly:
 ```bash
 python3 "$SKILL_DIR/scripts/restyle_or_edit_svg.py" \
   --in-svg /input/<existing_chart.svg> \
   --preset IEEE \
+  --text-replace "Old Axis Label=Normalized Expression (FPKM)" \
   --out-svg /app/output/chart.svg \
+  --out-pdf /app/output/chart.pdf \
+  --out-png /app/output/chart.png \
+  --dpi 300 \
   --out-changes /app/output/change_records.json
 ```
-*(Then re-export PDF/PNG from the patched SVG via `rsvg-convert` / `inkscape` / `pymupdf`.)*
 
-### Phase 4: Independent Raw-Table Numerical & Annotation Audit
-Re-read raw source tables independently and verify EVERY plotted bar/point/box/heatmap cell against the raw rows, plus entity spellings, units, error bar disclosure, legend correspondence, and CJK font safety:
-
+### Phase 4: Independent Multi-Sheet Numerical, Annotation & Visual-Export Audit
+Re-reads raw source tables (respecting `source_sheet` and `source_col`), checks every primitive value/error/n, verifies `<text>` editability (0 outlined glyph paths), checks geometry invariance (`--changes`), and verifies PNG resolution & non-blank rendering (`--png`):
 ```bash
 python3 "$SKILL_DIR/scripts/audit_chart_annotations.py" \
   --svg /app/output/chart.svg \
   --mapping /app/output/source_mapping.json \
   --data-dir /input \
+  --png /app/output/chart.png \
+  --changes /app/output/change_records.json \
   --out /app/output/chart_audit.json
 ```
-If `ok == false` or any `ENTITY_SPELLING_OR_MISSING` / `UNDISCLOSED_ERROR_BAR` / `LEGEND_SERIES_MISMATCH` / `NUMERICAL_MISMATCH` issue appears, fix `chart_spec.json` and re-run Phase 3A + Phase 4 until `ok == true`. Also visually inspect `/app/output/chart.png` for tick/label collisions or clipped brackets.
+*(For standalone third-party SVG edits without a new table mapping, omit `--mapping` and pass `--entity "<ExactName>"`.)*
+Always visually inspect `/app/output/chart.png` before final packaging to confirm zero label clipping, overlap, or CJK tofu glyphs.
 
-### Phase 5: Package Harbor Contract Output (`/app/output/result.json`)
+### Phase 5: Package Harbor Contract Output + Markdown Provenance Report
 ```bash
 python3 "$SKILL_DIR/scripts/build_result_json.py" \
   --case-json /input/case.json \
@@ -109,27 +126,31 @@ python3 "$SKILL_DIR/scripts/build_result_json.py" \
   --changes /app/output/change_records.json \
   --out /app/output/result.json
 ```
+Automatically emits both `/app/output/result.json` (preserving `case_id` and every `output_contract` key) and `/app/output/chart_provenance_report.md`.
 
 ---
 
-## 3. Exception Handling
+## 4. Exception Handling
 
 | Anomaly | Recovery |
 | :--- | :--- |
-| Missing values (`NA`/`NaN`/blank) in source table | Excluded per-group cleanly; exact retained `source_rows` & `n` recorded in `source_mapping.json` and noted in `uncertainty[]`. |
-| Ambiguous unit or error-bar definition in input | Do NOT invent a unit or assume SD vs SEM; flag explicitly in `uncertainty[]`. |
-| Very long category names or dense ticks | Switch panel aspect / `width_mm` or concise unit-labeled ticks without truncating scientific identifiers. |
-| Missing CJK font | Detect via `probe_env_and_case.py`, inject verified installed CJK font, or record honest limitation. |
+| Multi-sheet `.xlsx` with leading title banners | `inspect_data_table.py` auto-skips sparse title banners, records `preamble_rows` & `header_row_1based`, and profiles all sheets simultaneously. |
+| Wide replicate table (one column per group) | Set `panel.wide_columns: [...]`; engine melts with exact `(source_sheet, source_col, source_rows)` provenance verified by the auditor. |
+| Pre-aggregated table (Mean + SD columns) | Set `panel.y_err_col` and `panel.n_col` so values are plotted verbatim without double-aggregating. |
+| External third-party SVG with no `id` or `data-series` | Use `restyle_or_edit_svg.py` universal chromatic clustering + `--text-replace "Old=New"` + `--color-map "#old=#new"`; geometry hash verifies zero data drift. |
+| Missing values (`NA`/`NaN`/blank) | Excluded cleanly per-group; exact retained `source_rows` & `n` recorded in `source_mapping.json` and noted in `uncertainty[]`. |
+| Missing CJK font | Detected via `probe_env_and_case.py`; inject verified installed CJK font or disclose honestly in `uncertainty[]`. |
 
 ---
 
-## 4. Bundled Resources
+## 5. Bundled Resources
 
 - `scripts/probe_env_and_case.py`: Environment, font, renderer, and Harbor input/contract probe.
-- `scripts/inspect_data_table.py`: CSV/TSV/XLSX/JSON profiler reporting columns, units, missing counts, replicates, and entity spelling inventory.
-- `scripts/render_chart.py`: Multi-panel, 6-chart-type source-bound editable SVG/PDF/PNG renderer emitting bidirectional `source_mapping.json`.
-- `scripts/audit_chart_annotations.py`: Independent raw-table numerical recomputation + annotation/entity/legend/font auditor.
-- `scripts/restyle_or_edit_svg.py`: Source-preserving journal style preset switcher & label patcher emitting `change_records.json`.
-- `scripts/build_result_json.py`: Harbor `result.json` builder preserving `case_id` and all `output_contract` fields.
-- `references/journal_styles.json` & `references/annotation_checklist.md`: Reusable Nature/Science/Cell/IEEE/Academic_CJK presets & 6-dimension checklist.
+- `scripts/inspect_data_table.py`: Canonical multi-sheet CSV/TSV/XLSX/JSON/MD loader & profiler with banner-header detection and wide/long/volcano/survival layout classification.
+- `scripts/mpl_chart_engine.py`: Publication-grade Matplotlib editable-SVG engine (11 chart types, `svg.fonttype='none'`, DOM provenance post-pass) & importable custom-plot helper.
+- `scripts/render_chart.py`: Dual-engine (`matplotlib` + pure-SVG fallback) multi-panel CLI renderer emitting bidirectional `source_mapping.json` and SVG/PDF/PNG.
+- `scripts/restyle_or_edit_svg.py`: Universal source-preserving SVG restyler & label patcher for own or third-party SVGs with `geometry_sha256` invariance proof and direct PDF/PNG re-export.
+- `scripts/audit_chart_annotations.py`: Independent multi-sheet raw-table numerical recomputation + annotation/entity/outlined-text/geometry-invariance/PNG-DPI auditor.
+- `scripts/build_result_json.py`: Harbor `result.json` + Markdown `chart_provenance_report.md` builder preserving `case_id` and all `output_contract` fields.
+- `references/journal_styles.json` & `references/annotation_checklist.md`: Reusable Nature/Science/Cell/IEEE/Academic_CJK presets & 6-checkpoint checklist.
 - `examples/minimal_data.csv` & `examples/minimal_chart_spec.json`: `[EXAMPLE ONLY]` synthetic demo dataset & multi-panel spec.

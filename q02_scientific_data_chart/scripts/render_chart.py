@@ -992,12 +992,21 @@ def export_svg_outputs(svg_path: Path, out_pdf: Path | None, out_png: Path | Non
     return res
 
 
+def _matplotlib_available() -> bool:
+    try:
+        import matplotlib  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Render source-bound scientific data chart with bidirectional traceability.")
+    parser = argparse.ArgumentParser(description="Render source-bound scientific data chart with bidirectional traceability (Matplotlib + pure-SVG dual engine).")
     parser.add_argument("--spec", required=True, help="Path to chart_spec.json")
     parser.add_argument("--data-dir", help="Optional directory containing source CSV/TSV/XLSX/JSON files")
     parser.add_argument("--styles", default=str(DEFAULT_STYLES_PATH), help="Path to journal_styles.json")
     parser.add_argument("--font-family", help="Optional verified font-family stack from probe_env_and_case.py")
+    parser.add_argument("--engine", choices=["auto", "matplotlib", "svg"], default="auto", help="Chart rendering backend (default: auto -> matplotlib when available, else pure svg)")
     parser.add_argument("--out-svg", required=True, help="Output editable SVG path")
     parser.add_argument("--out-pdf", help="Output PDF path")
     parser.add_argument("--out-png", help="Output PNG path")
@@ -1015,23 +1024,54 @@ def main() -> int:
         base_dirs.insert(0, Path(args.data_dir))
     base_dirs.append(Path.cwd())
 
-    svg_text, mapping = render_native_svg(spec, styles_cfg, base_dirs, font_override=args.font_family)
     out_svg = Path(args.out_svg)
-    out_svg.parent.mkdir(parents=True, exist_ok=True)
-    out_svg.write_text(svg_text, encoding="utf-8")
-
+    out_pdf = Path(args.out_pdf) if args.out_pdf else None
+    out_png = Path(args.out_png) if args.out_png else None
     out_map = Path(args.out_map)
+
+    use_mpl = (args.engine == "matplotlib") or (args.engine == "auto" and _matplotlib_available())
+    engine_used = "svg"
+    if use_mpl:
+        script_dir = str(Path(__file__).resolve().parent)
+        if script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        try:
+            from mpl_chart_engine import render_matplotlib_spec
+            mapping, exp = render_matplotlib_spec(
+                spec=spec,
+                styles_cfg=styles_cfg,
+                base_dirs=base_dirs,
+                out_svg=out_svg,
+                out_pdf=out_pdf,
+                out_png=out_png,
+                dpi=args.dpi,
+                font_override=args.font_family,
+            )
+            engine_used = "matplotlib"
+        except Exception as exc:
+            if args.engine == "matplotlib":
+                print(json.dumps({"ok": False, "error": f"Matplotlib engine failed: {exc}"}, ensure_ascii=False), file=sys.stderr)
+                return 1
+            # Graceful fallback to pure-SVG engine in auto mode
+            svg_text, mapping = render_native_svg(spec, styles_cfg, base_dirs, font_override=args.font_family)
+            out_svg.parent.mkdir(parents=True, exist_ok=True)
+            out_svg.write_text(svg_text, encoding="utf-8")
+            exp = export_svg_outputs(out_svg, out_pdf, out_png, args.dpi)
+            exp.setdefault("limitations", []).append(f"Matplotlib fallback triggered: {exc}")
+            engine_used = "svg"
+    else:
+        svg_text, mapping = render_native_svg(spec, styles_cfg, base_dirs, font_override=args.font_family)
+        out_svg.parent.mkdir(parents=True, exist_ok=True)
+        out_svg.write_text(svg_text, encoding="utf-8")
+        exp = export_svg_outputs(out_svg, out_pdf, out_png, args.dpi)
+        engine_used = "svg"
+
     out_map.parent.mkdir(parents=True, exist_ok=True)
     out_map.write_text(json.dumps(mapping, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    exp = export_svg_outputs(
-        out_svg,
-        Path(args.out_pdf) if args.out_pdf else None,
-        Path(args.out_png) if args.out_png else None,
-        args.dpi,
-    )
     print(json.dumps({
         "ok": True,
+        "engine": engine_used,
         "out_svg": str(out_svg),
         "out_map": str(out_map),
         "panels": len(mapping["panels"]),

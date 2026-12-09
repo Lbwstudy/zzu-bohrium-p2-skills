@@ -223,7 +223,90 @@ def _col_letters_to_index(ref: str) -> int:
     return max(0, idx - 1)
 
 
-def _read_xlsx_stdlib(path: Path, sheet: str | None = None) -> tuple[list[str], list[dict[str, Any]], list[int], str, list[str]]:
+def _dedupe_columns(raw_headers: list[str]) -> list[str]:
+    seen: dict[str, int] = {}
+    out: list[str] = []
+    for i, h in enumerate(raw_headers):
+        base = str(h).strip() if str(h).strip() else f"col_{i}"
+        count = seen.get(base, 0) + 1
+        seen[base] = count
+        out.append(base if count == 1 else f"{base}__{count}")
+    return out
+
+
+def _detect_header_and_rows(
+    grid_rows: list[tuple[int, list[Any]]],
+    header_row: int | None = None,
+) -> tuple[list[str], list[dict[str, Any]], list[int], int | None, list[dict[str, Any]]]:
+    """Detect real header row (skipping leading single-cell title banners) and build row dicts."""
+    if not grid_rows:
+        return [], [], [], None, []
+
+    # Normalize to strings/values and trim globally empty trailing columns
+    max_used_col = 0
+    for _, vals in grid_rows:
+        for i in range(len(vals) - 1, -1, -1):
+            if str(vals[i]).strip() != "":
+                if i > max_used_col:
+                    max_used_col = i
+                break
+    width = max_used_col + 1
+    norm_grid: list[tuple[int, list[Any]]] = [
+        (r_num, [vals[i] if i < len(vals) else "" for i in range(width)])
+        for r_num, vals in grid_rows
+    ]
+
+    header_idx = 0
+    if header_row is not None:
+        for idx, (r_num, _) in enumerate(norm_grid):
+            if r_num == header_row:
+                header_idx = idx
+                break
+    elif len(norm_grid) >= 2 and width >= 2:
+        scan_limit = min(10, len(norm_grid))
+        row_non_empty = [
+            sum(1 for v in norm_grid[i][1] if str(v).strip() != "")
+            for i in range(scan_limit)
+        ]
+        max_non_empty = max(row_non_empty) if row_non_empty else 0
+        # Only skip leading rows if row 0 is clearly a sparse banner (< half of max width or == 1)
+        if row_non_empty[0] < max_non_empty and (row_non_empty[0] <= 1 or row_non_empty[0] < 0.5 * max_non_empty):
+            for idx in range(scan_limit):
+                vals = [str(v).strip() for v in norm_grid[idx][1] if str(v).strip() != ""]
+                if len(vals) < max(2, int(0.5 * max_non_empty)):
+                    continue
+                num_count = sum(1 for v in vals if parse_number(v) is not None)
+                if num_count < len(vals):
+                    header_idx = idx
+                    break
+
+    preamble_rows: list[dict[str, Any]] = []
+    for r_num, vals in norm_grid[:header_idx]:
+        joined = " | ".join(str(v).strip() for v in vals if str(v).strip() != "")
+        if joined:
+            preamble_rows.append({"row_1based": r_num, "text": joined})
+
+    header_row_1based, header_raw = norm_grid[header_idx]
+    columns = _dedupe_columns([str(v) for v in header_raw])
+    rows: list[dict[str, Any]] = []
+    row_nums: list[int] = []
+    for r_num, vals in norm_grid[header_idx + 1 :]:
+        if not any(str(v).strip() != "" for v in vals):
+            continue
+        rec = {
+            col: (vals[i].strip() if isinstance(vals[i], str) else vals[i])
+            for i, col in enumerate(columns)
+        }
+        rows.append(rec)
+        row_nums.append(r_num)
+    return columns, rows, row_nums, header_row_1based, preamble_rows
+
+
+def _read_xlsx_stdlib(
+    path: Path,
+    sheet: str | None = None,
+    header_row: int | None = None,
+) -> tuple[list[str], list[dict[str, Any]], list[int], str, list[str], int | None, list[dict[str, Any]]]:
     """Pure stdlib OpenXML reader for .xlsx files when openpyxl is unavailable."""
     with zipfile.ZipFile(path, "r") as zf:
         names = set(zf.namelist())
@@ -320,24 +403,37 @@ def _read_xlsx_stdlib(path: Path, sheet: str | None = None) -> tuple[list[str], 
                     grid_rows.append((r_num, row_vals))
 
         if not grid_rows:
-            return [], [], [], chosen_name, available_sheets
+            return [], [], [], chosen_name, available_sheets, None, []
 
-        _, header_raw = grid_rows[0]
-        columns = [h.strip() if h.strip() else f"col_{i}" for i, h in enumerate(header_raw)]
-        rows: list[dict[str, Any]] = []
-        row_nums: list[int] = []
-        for r_num, vals in grid_rows[1:]:
-            rec = {
-                col: (vals[i].strip() if i < len(vals) else "")
-                for i, col in enumerate(columns)
-            }
-            rows.append(rec)
-            row_nums.append(r_num)
-        return columns, rows, row_nums, chosen_name, available_sheets
+        columns, rows, row_nums, hdr_row, preamble = _detect_header_and_rows(grid_rows, header_row=header_row)
+        return columns, rows, row_nums, chosen_name, available_sheets, hdr_row, preamble
 
 
-def load_table_file(path: str | Path, sheet: str | None = None) -> dict[str, Any]:
-    """Load CSV, TSV, JSON, JSONL, or XLSX table into a normalized dict with exact 1-based row numbers."""
+def _read_markdown_table(path: Path) -> tuple[list[str], list[dict[str, Any]], list[int], int | None, list[dict[str, Any]]]:
+    """Parse first Markdown pipe table preserving 1-based line numbers."""
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    table_lines: list[tuple[int, list[str]]] = []
+    sep_pat = re.compile(r"^\s*\|?(\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$")
+    for idx, line in enumerate(lines, start=1):
+        stripped = line.strip()
+        if "|" in stripped and stripped.count("|") >= 2:
+            if sep_pat.match(stripped):
+                continue
+            cells = [c.strip() for c in stripped.strip("|").split("|")]
+            table_lines.append((idx, cells))
+        elif table_lines:
+            break
+    if not table_lines:
+        return [], [], [], None, []
+    return _detect_header_and_rows(table_lines, header_row=table_lines[0][0])
+
+
+def load_table_file(
+    path: str | Path,
+    sheet: str | None = None,
+    header_row: int | None = None,
+) -> dict[str, Any]:
+    """Load CSV, TSV, JSON, JSONL, XLSX, XLS, or MD table into a normalized dict with exact 1-based row numbers."""
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(f"Data table not found: {p}")
@@ -349,6 +445,8 @@ def load_table_file(path: str | Path, sheet: str | None = None) -> dict[str, Any
     row_numbers_1based: list[int] = []
     used_sheet: str | None = sheet
     available_sheets: list[str] = []
+    header_row_1based: int | None = None
+    preamble_rows: list[dict[str, Any]] = []
     fmt = ext.lstrip(".")
 
     if ext in {".csv", ".tsv", ".txt"}:
@@ -356,7 +454,7 @@ def load_table_file(path: str | Path, sheet: str | None = None) -> dict[str, Any
         if ext == ".tsv":
             delim = "\t"
         else:
-            sample = "\n".join(text.splitlines()[:10])
+            sample = "\n".join(text.splitlines()[:15])
             try:
                 dialect = csv.Sniffer().sniff(sample, delimiters=",\t;|")
                 delim = dialect.delimiter
@@ -364,18 +462,17 @@ def load_table_file(path: str | Path, sheet: str | None = None) -> dict[str, Any
                 delim = "\t" if ("\t" in sample and "," not in sample) else ","
         fmt = "tsv" if delim == "\t" else "csv"
         reader = csv.reader(text.splitlines(), delimiter=delim)
-        all_rows = list(reader)
-        if all_rows:
-            columns = [c.strip() if c.strip() else f"col_{i}" for i, c in enumerate(all_rows[0])]
-            for line_no, raw_row in enumerate(all_rows[1:], start=2):
-                if not any(cell.strip() for cell in raw_row):
-                    continue
-                rec = {
-                    col: (raw_row[i].strip() if i < len(raw_row) else "")
-                    for i, col in enumerate(columns)
-                }
-                rows.append(rec)
-                row_numbers_1based.append(line_no)
+        grid_rows: list[tuple[int, list[Any]]] = []
+        for line_no, raw_row in enumerate(reader, start=1):
+            if any(cell.strip() for cell in raw_row):
+                grid_rows.append((line_no, raw_row))
+        columns, rows, row_numbers_1based, header_row_1based, preamble_rows = _detect_header_and_rows(
+            grid_rows, header_row=header_row
+        )
+
+    elif ext in {".md", ".markdown"}:
+        fmt = "markdown_table"
+        columns, rows, row_numbers_1based, header_row_1based, preamble_rows = _read_markdown_table(p)
 
     elif ext == ".json":
         obj = json.loads(p.read_text(encoding="utf-8-sig"))
@@ -429,29 +526,28 @@ def load_table_file(path: str | Path, sheet: str | None = None) -> dict[str, Any
             available_sheets = list(wb.sheetnames)
             used_sheet = sheet if sheet is not None else available_sheets[0]
             if used_sheet not in available_sheets:
+                wb.close()
                 raise ValueError(f"Sheet '{used_sheet}' not found. Available: {available_sheets}")
             ws = wb[used_sheet]
-            first_row = True
+            grid_rows_xl: list[tuple[int, list[Any]]] = []
             for r_idx, row_vals in enumerate(ws.iter_rows(values_only=True), start=1):
                 vals = ["" if v is None else v for v in row_vals]
-                if not any(str(v).strip() != "" for v in vals):
-                    continue
-                if first_row:
-                    columns = [
-                        str(v).strip() if str(v).strip() else f"col_{i}"
-                        for i, v in enumerate(vals)
-                    ]
-                    first_row = False
-                else:
-                    rec = {
-                        col: (vals[i] if i < len(vals) else "")
-                        for i, col in enumerate(columns)
-                    }
-                    rows.append(rec)
-                    row_numbers_1based.append(r_idx)
+                if any(str(v).strip() != "" for v in vals):
+                    grid_rows_xl.append((r_idx, vals))
             wb.close()
+            columns, rows, row_numbers_1based, header_row_1based, preamble_rows = _detect_header_and_rows(
+                grid_rows_xl, header_row=header_row
+            )
         except ImportError:
-            columns, rows, row_numbers_1based, used_sheet, available_sheets = _read_xlsx_stdlib(p, sheet)
+            (
+                columns,
+                rows,
+                row_numbers_1based,
+                used_sheet,
+                available_sheets,
+                header_row_1based,
+                preamble_rows,
+            ) = _read_xlsx_stdlib(p, sheet, header_row=header_row)
 
     elif ext == ".xls":
         try:
@@ -479,14 +575,77 @@ def load_table_file(path: str | Path, sheet: str | None = None) -> dict[str, Any
         "format": fmt,
         "sheet": used_sheet,
         "available_sheets": available_sheets,
+        "header_row_1based": header_row_1based,
+        "preamble_rows": preamble_rows,
         "columns": columns,
         "rows": rows,
         "row_numbers_1based": row_numbers_1based,
     }
 
 
-def profile_table(path: str | Path, sheet: str | None = None) -> dict[str, Any]:
-    table = load_table_file(path, sheet=sheet)
+def load_rows_by_num(
+    path: str | Path,
+    sheet: str | None = None,
+    header_row: int | None = None,
+) -> dict[int, dict[str, Any]]:
+    """Canonical helper returning {row_number_1based: row_dict} shared across render & audit."""
+    table = load_table_file(path, sheet=sheet, header_row=header_row)
+    return {
+        r_num: row
+        for r_num, row in zip(table["row_numbers_1based"], table["rows"])
+    }
+
+
+def _detect_table_layout(columns: list[str], col_profiles: list[dict[str, Any]]) -> dict[str, Any]:
+    """Classify table structure (wide_replicates, wide_matrix, pre_aggregated, volcano, survival, long_tidy)."""
+    num_cols = [c["name"] for c in col_profiles if c["inferred_type"] in {"numeric", "integer", "numeric_with_dirty_tokens"}]
+    cat_cols = [c["name"] for c in col_profiles if c["inferred_type"] == "categorical"]
+    lower_cols = {c.lower(): c for c in columns}
+
+    fc_col = next((orig for lc, orig in lower_cols.items() if any(k in lc for k in ("log2fc", "log2fold", "logfc", "fold_change", "foldchange"))), None)
+    p_col = next((orig for lc, orig in lower_cols.items() if any(k in lc for k in ("padj", "fdr", "q_val", "qval", "p_val", "pval", "pvalue", "p_adj"))), None)
+    time_col = next((orig for lc, orig in lower_cols.items() if any(k in lc for k in ("survival_time", "time_days", "time_months", "os_time", "pfs_time", "time"))), None)
+    event_col = next((orig for lc, orig in lower_cols.items() if any(k in lc for k in ("event", "status", "censored", "death", "dead"))), None)
+    mean_col = next((orig for lc, orig in lower_cols.items() if any(k in lc for k in ("mean", "avg", "median"))), None)
+    err_col = next((orig for lc, orig in lower_cols.items() if any(k in lc for k in ("sd", "sem", "std", "err", "ci95", "ci_"))), None)
+
+    layout = "long_tidy"
+    notes: list[str] = []
+    recommended_types: list[str] = ["grouped_bar", "line", "box"]
+
+    if fc_col and p_col:
+        layout = "volcano"
+        recommended_types = ["volcano", "scatter"]
+        notes.append(f"Detected differential expression columns: x={fc_col}, p={p_col}.")
+    elif time_col and event_col and len(num_cols) >= 2:
+        layout = "survival"
+        recommended_types = ["survival", "line"]
+        notes.append(f"Detected time-to-event columns: time={time_col}, event={event_col}.")
+    elif mean_col and err_col:
+        layout = "pre_aggregated"
+        recommended_types = ["grouped_bar", "line"]
+        notes.append(f"Detected pre-aggregated summary columns ({mean_col} +/- {err_col}); set y_err_col instead of re-aggregating.")
+    elif len(cat_cols) == 0 and len(num_cols) >= 2:
+        layout = "wide_replicates"
+        recommended_types = ["bar", "box", "violin"]
+        notes.append("All columns are numeric (Prism/Nature wide replicate format). Use panel.wide_columns to melt with exact cell provenance.")
+    elif len(cat_cols) == 1 and len(num_cols) >= 3:
+        first_profile = col_profiles[0] if col_profiles else {}
+        if first_profile.get("inferred_type") == "categorical" and first_profile.get("unique_count", 0) >= 3:
+            layout = "wide_matrix"
+            recommended_types = ["heatmap", "grouped_bar", "line"]
+            notes.append(f"Detected 1 ID column ({cat_cols[0]}) + {len(num_cols)} numeric columns; suitable for heatmap or wide_columns melt.")
+
+    return {
+        "layout_type": layout,
+        "numeric_columns": num_cols,
+        "categorical_columns": cat_cols,
+        "recommended_chart_types": recommended_types,
+        "notes": notes,
+    }
+
+
+def _profile_loaded_table(table: dict[str, Any]) -> dict[str, Any]:
     rows = table["rows"]
     row_nums = table["row_numbers_1based"]
     total_rows = len(rows)
@@ -578,32 +737,73 @@ def profile_table(path: str | Path, sheet: str | None = None) -> dict[str, Any]:
             global_warnings.append(f"Column '{col}': {', '.join(anomalies)}")
         col_profiles.append(col_entry)
 
+    layout_info = _detect_table_layout(table["columns"], col_profiles)
+    sample_rows = []
+    for r_num, row in list(zip(row_nums, rows))[:5]:
+        rec = {"_row_1based": r_num}
+        rec.update({k: v for k, v in row.items()})
+        sample_rows.append(rec)
+
     return {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "file": table["file"],
         "file_name": table["file_name"],
         "file_sha256": table["file_sha256"],
         "format": table["format"],
         "sheet": table["sheet"],
         "available_sheets": table["available_sheets"],
+        "header_row_1based": table.get("header_row_1based"),
+        "preamble_rows": table.get("preamble_rows", []),
         "row_count": total_rows,
         "column_count": len(table["columns"]),
+        "layout_analysis": layout_info,
         "columns": col_profiles,
+        "sample_rows": sample_rows,
         "warnings": global_warnings,
     }
 
 
+def profile_table(
+    path: str | Path,
+    sheet: str | None = None,
+    all_sheets: bool = True,
+    header_row: int | None = None,
+) -> dict[str, Any]:
+    table = load_table_file(path, sheet=sheet, header_row=header_row)
+    primary = _profile_loaded_table(table)
+    avail = table.get("available_sheets") or []
+    if all_sheets and sheet is None and len(avail) > 1:
+        sheets_map: dict[str, Any] = {primary["sheet"]: dict(primary)}
+        for sname in avail:
+            if sname == primary["sheet"]:
+                continue
+            try:
+                sub_tbl = load_table_file(path, sheet=sname, header_row=header_row)
+                sheets_map[sname] = _profile_loaded_table(sub_tbl)
+            except Exception as exc:
+                sheets_map[sname] = {"error": str(exc), "sheet": sname}
+        primary["all_sheets"] = sheets_map
+    return primary
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Inspect and profile a real CSV/TSV/JSON/XLSX scientific data table with SHA-256 fingerprint and exact statistics."
+        description="Inspect and profile a real CSV/TSV/JSON/XLSX/MD scientific data table with SHA-256 fingerprint, multi-sheet profiling, layout detection, and exact statistics."
     )
-    parser.add_argument("--input", required=True, help="Path to data file (.csv, .tsv, .json, .jsonl, .xlsx)")
-    parser.add_argument("--sheet", default=None, help="Worksheet name for .xlsx/.xls files")
+    parser.add_argument("--input", required=True, help="Path to data file (.csv, .tsv, .json, .jsonl, .xlsx, .md)")
+    parser.add_argument("--sheet", default=None, help="Specific worksheet name for .xlsx/.xls files (omit to profile all sheets)")
+    parser.add_argument("--header-row", type=int, default=None, help="Explicit 1-based header row override")
+    parser.add_argument("--single-sheet-only", action="store_true", help="Disable automatic multi-sheet profiling for workbooks")
     parser.add_argument("--out", default=None, help="Output JSON profile path (stdout if omitted)")
     args = parser.parse_args()
 
     try:
-        profile = profile_table(args.input, sheet=args.sheet)
+        profile = profile_table(
+            args.input,
+            sheet=args.sheet,
+            all_sheets=not args.single_sheet_only,
+            header_row=args.header_row,
+        )
     except Exception as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 1
@@ -620,6 +820,8 @@ def main() -> int:
                     "out": str(out_path.resolve()),
                     "rows": profile["row_count"],
                     "columns": profile["column_count"],
+                    "sheets_profiled": len(profile.get("all_sheets", {profile.get("sheet") or "default": True})),
+                    "layout_type": profile.get("layout_analysis", {}).get("layout_type"),
                     "sha256": profile["file_sha256"],
                 },
                 ensure_ascii=False,
