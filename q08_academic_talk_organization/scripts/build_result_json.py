@@ -29,6 +29,27 @@ def extract_contract_keys(case_data: dict[str, Any]) -> list[str]:
     return []
 
 
+def _render_talk_report(result: dict[str, Any], ev_qa: dict[str, Any], p_aud: dict[str, Any]) -> str:
+    s = result["talk_organization_summary"]
+    lines = [
+        f"# Academic Talk Organization & Q&A Playbook (`{result['case_id']}`)",
+        "",
+        f"- **Status**: `{result['status']}` | **Audience**: `{s.get('audience_type')}` | **Duration**: `{s.get('duration_minutes')} min`",
+        f"- **Main / Backup Slides**: `{s.get('main_slides')}` / `{s.get('backup_slides')}` | **Q&A Items**: `{s.get('qa_items')}` (`{', '.join(s.get('qa_categories_covered', []))}`)",
+        f"- **Report Goal**: {s.get('report_goal')}",
+        f"- **Checks**: Plan Passed=`{result['export_checks'].get('plan_passed')}`, Deck Passed=`{result['export_checks'].get('deck_passed')}`, Preview=`{result['export_checks'].get('preview_mode')}`",
+    ]
+    if ev_qa.get("slides"):
+        lines.extend(["", "## Slide Claim & Evidence-Strength Matrix", "| Slide | Track | Title | Evidence Strength |", "| :--- | :--- | :--- | :--- |"])
+        for sl in ev_qa["slides"][:25]:
+            lines.append(f"| {sl.get('slide_index')} | {sl.get('track', 'main')} | {str(sl.get('title', ''))[:50]} | `{sl.get('evidence_strength', '—')}` |")
+    if ev_qa.get("qa_bank"):
+        lines.extend(["", "## Q&A Defense Bank", "| # | Category | Anticipated Question | Backup Slide |", "| :--- | :--- | :--- | :--- |"])
+        for i, q in enumerate(ev_qa["qa_bank"][:12], start=1):
+            lines.append(f"| {i} | `{q.get('category', '')}` | {str(q.get('question', ''))[:75]} | `{q.get('backup_slide_id', '—')}` |")
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build Harbor-compliant result.json for Challenge 8.")
     parser.add_argument("--case-json")
@@ -139,8 +160,11 @@ def main() -> int:
 
     op = Path(args.out)
     op.parent.mkdir(parents=True, exist_ok=True)
+    report_p = op.parent / "talk_organization_report.md"
+    result["artifacts"]["organization_report"] = str(report_p)
+    report_p.write_text(_render_talk_report(result, ev_qa, p_aud), encoding="utf-8")
     op.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"ok": True, "out": str(op), "status": status, "contract_keys_preserved": contract_keys}, ensure_ascii=False, indent=2))
+    print(json.dumps({"ok": True, "out": str(op), "report": str(report_p), "status": status, "contract_keys_preserved": contract_keys}, ensure_ascii=False, indent=2))
     return 0
 
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -86,6 +87,9 @@ def inspect_pptx(pptx_path: Path) -> dict[str, Any]:
 
 
 def find_soffice() -> str | None:
+    env_p = os.environ.get("SOFFICE_PATH")
+    if env_p and Path(env_p).exists():
+        return env_p
     hit = shutil.which("soffice") or shutil.which("libreoffice")
     if hit:
         return hit

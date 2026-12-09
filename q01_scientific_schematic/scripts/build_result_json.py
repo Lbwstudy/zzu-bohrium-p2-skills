@@ -53,6 +53,32 @@ def collect_sources(trace: dict[str, Any]) -> list[dict[str, Any]]:
     return sources
 
 
+def _render_schematic_report(result: dict[str, Any], trace: dict[str, Any], changes: dict[str, Any]) -> str:
+    ts = result["traceability_summary"]
+    lines = [
+        f"# Scientific Schematic Provenance & Audit Report (`{result['case_id']}`)",
+        "",
+        f"- **Status**: `{result['status']}` | **Containers / Nodes / Edges**: `{ts['containers']} / {ts['nodes']} / {ts['edges']}`",
+        f"- **Editable Source**: `{result['artifacts'].get('editable_source')}`",
+        f"- **Exports**: PDF=`{result['artifacts'].get('pdf_preview')}`, PNG=`{result['artifacts'].get('png_preview')}`",
+        f"- **Audit Passed**: `{result['export_checks'].get('audit_passed')}` (issues=`{len(result['export_checks'].get('issues', []))}`, warnings=`{len(result['export_checks'].get('warnings', []))}`)",
+    ]
+    if changes:
+        lines.append(
+            f"- **Edit Geometry Invariance**: `geometry_invariant_verified = {changes.get('geometry_invariant_verified')}` "
+            f"(applied `{changes.get('operations_applied', len(result['change_records']))}` ops)"
+        )
+    if result.get("sources"):
+        lines.extend(["", "## Grounded Entity & Relation Sources (Sample up to 25)", "| Element | Kind | Source Reference |", "| :--- | :--- | :--- |"])
+        for s in result["sources"][:25]:
+            lines.append(f"| `{s.get('id', s.get('element', ''))}` | {s.get('kind', '')} | {s.get('source_ref', '')} |")
+    if result.get("uncertainty"):
+        lines.extend(["", "## Explicit Uncertainties"])
+        for u in result["uncertainty"]:
+            lines.append(f"- {json.dumps(u, ensure_ascii=False)}")
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build Harbor-compliant result.json preserving case_id and output_contract.")
     parser.add_argument("--case-json", help="Path to /input/case.json")
@@ -174,8 +200,11 @@ def main() -> int:
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path = out_path.parent / "schematic_provenance_report.md"
+    result["artifacts"]["provenance_report"] = str(report_path)
+    report_path.write_text(_render_schematic_report(result, trace, changes), encoding="utf-8")
     out_path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"ok": True, "out": str(out_path), "status": status, "contract_keys_preserved": contract_keys}, ensure_ascii=False, indent=2))
+    print(json.dumps({"ok": True, "out": str(out_path), "report": str(report_path), "status": status, "contract_keys_preserved": contract_keys}, ensure_ascii=False, indent=2))
     return 0
 
 

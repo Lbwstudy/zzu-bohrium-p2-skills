@@ -109,8 +109,8 @@ python3 "$SKILL_DIR/scripts/build_result_json.py" \
 - `scripts/probe_env_and_case.py`: Environment, font (`fc-list`), renderer, and Harbor case/contract inspector.
 - `scripts/audit_route_topology.py`: Pre-render topological validator (homogeneous unit tags, step continuity, material balance/dead-end pipes, ports, uncertainty extraction).
 - `scripts/route_ir_to_svg.py`: 7-layer vector apparatus/process/roadmap SVG compiler + `traceability_map.json`.
-- `scripts/svg_source_edit.py`: Source-preserving SVG DOM patcher + `change_records.json`.
-- `scripts/render_and_audit_svg.py`: Multi-backend PDF/PNG exporter + geometric/legend/font auditor.
-- `scripts/build_result_json.py`: Harbor `result.json` packager preserving `case_id` and all `output_contract` fields.
+- `scripts/svg_source_edit.py`: Universal source-preserving SVG DOM patcher (supports ID-based ops + ID-less `--text-replace`/`--color-map`/`--transparent-bg`, `geometry_sha256` invariance proof, direct PDF/PNG re-export, and `change_records.json`).
+- `scripts/render_and_audit_svg.py`: Multi-backend PDF/PNG exporter + geometric/legend/font/PNG non-blank auditor.
+- `scripts/build_result_json.py`: Harbor `result.json` + Markdown `route_provenance_report.md` packager preserving `case_id` and all `output_contract` fields.
 - `references/apparatus_symbols.json` & `references/flow_conventions.md`: 17 vector stencils, named port catalog, 7 colorblind-safe stream styles, and engineering drafting conventions.
 - `examples/minimal_apparatus_ir.json` & `examples/minimal_tech_route_ir.json`: `[EXAMPLE ONLY]` synthetic apparatus P&ID and 3-phase technical roadmap inputs.

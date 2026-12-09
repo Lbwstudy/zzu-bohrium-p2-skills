@@ -117,6 +117,13 @@ def validate_talk_plan(plan: dict[str, Any], profiles: dict[str, Any]) -> dict[s
                     issues.append({"code": "OVERCLAIM_VS_EVIDENCE_STRENGTH", "slide": idx, "evidence_strength": ev_str, "matched_phrases": hit})
             if not sl.get("source_refs"):
                 warnings.append({"code": "SLIDE_MISSING_SOURCE_REF", "slide": idx})
+            bullets = list(sl.get("bullets", []))
+            if len(bullets) > 5:
+                warnings.append({"code": "SLIDE_TOO_MANY_BULLETS", "slide": idx, "bullet_count": len(bullets), "recommended_max": 5})
+            vis_units = count_speech_units(f"{sl.get('claim', '')} {' '.join(bullets)}", lang)
+            vis_cap = 110 if lang == "zh" else 75
+            if vis_units > vis_cap:
+                warnings.append({"code": "SLIDE_WALL_OF_TEXT_RISK", "slide": idx, "visible_units": vis_units, "recommended_max": vis_cap})
 
     budget_sec = duration_min * 60.0
     if total_sec > budget_sec * 1.15:

@@ -193,7 +193,16 @@ def render_exports(svg_path: Path, out_pdf: Path | None, out_png: Path | None, d
             except Exception as exc:
                 res["limitations"].append(f"PNG export error: {exc}")
         if done:
-            res["artifacts"]["png"] = {"path": str(out_png), "bytes": out_png.stat().st_size, "dpi": dpi}
+            png_meta: dict[str, Any] = {"path": str(out_png), "bytes": out_png.stat().st_size, "dpi": dpi}
+            try:
+                from PIL import Image, ImageStat  # type: ignore
+                with Image.open(out_png) as im:
+                    st = ImageStat.Stat(im.convert("RGB"))
+                    png_meta["width_px"], png_meta["height_px"] = im.size
+                    png_meta["non_blank"] = max(st.stddev) > 2.0
+            except Exception:
+                pass
+            res["artifacts"]["png"] = png_meta
     return res
 
 

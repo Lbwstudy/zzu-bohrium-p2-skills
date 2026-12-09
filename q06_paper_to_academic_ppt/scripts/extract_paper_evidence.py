@@ -10,13 +10,24 @@ embedded image paths so slides can reference real paper evidence without misattr
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
 import subprocess
 import sys
+import zipfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 FIG_PAT = re.compile(r"((?:Fig(?:ure)?\.?|图)\s*\d+[A-Za-z0-9\-]*)\s*[:.：]?\s*(.+)", re.IGNORECASE)
 TAB_PAT = re.compile(r"((?:Table|Tab\.?|表)\s*\d+[A-Za-z0-9\-]*)\s*[:.：]?\s*(.+)", re.IGNORECASE)
@@ -24,9 +35,10 @@ EQ_PAT = re.compile(r"((?:Eq(?:uation)?\.?|式)\s*\(?\d+\)?)", re.IGNORECASE)
 SEC_PAT = re.compile(r"^(?:\d+(?:\.\d+)*\s+[A-Z\u4e00-\u9fff]|#{1,3}\s+|(?:Abstract|Introduction|Methods?|Experiments?|Results?|Discussion|Limitations?|Conclusion|摘要|引言|方法|实验|结果|讨论|局限|结论)\b)", re.IGNORECASE)
 
 
-def extract_from_pdf(pdf_path: Path, extract_img_dir: Path | None) -> dict[str, Any]:
+def extract_from_pdf(pdf_path: Path, extract_img_dir: Path | None, render_pages_dir: Path | None = None) -> dict[str, Any]:
     pages: list[dict[str, Any]] = []
     extracted_images: list[dict[str, Any]] = []
+    rendered_pages: list[str] = []
     backend = "none"
 
     try:
@@ -36,9 +48,15 @@ def extract_from_pdf(pdf_path: Path, extract_img_dir: Path | None) -> dict[str, 
         doc = pymupdf.open(str(pdf_path))
         if extract_img_dir:
             extract_img_dir.mkdir(parents=True, exist_ok=True)
+        if render_pages_dir:
+            render_pages_dir.mkdir(parents=True, exist_ok=True)
         for idx, page in enumerate(doc, start=1):
             txt = page.get_text("text") or ""
             pages.append({"page": idx, "char_count": len(txt), "text": txt})
+            if render_pages_dir:
+                out_pg = render_pages_dir / f"page_{idx:02d}.png"
+                page.get_pixmap(dpi=150, alpha=False).save(str(out_pg))
+                rendered_pages.append(str(out_pg))
             if extract_img_dir:
                 for img_i, img in enumerate(page.get_images(full=True), start=1):
                     xref = img[0]
@@ -64,12 +82,36 @@ def extract_from_pdf(pdf_path: Path, extract_img_dir: Path | None) -> dict[str, 
                 for idx, chunk in enumerate(p.stdout.split("\x0c"), start=1):
                     if chunk.strip():
                         pages.append({"page": idx, "char_count": len(chunk), "text": chunk})
-    return {"backend": backend, "pages": pages, "extracted_images": extracted_images}
+    return {"backend": backend, "pages": pages, "extracted_images": extracted_images, "rendered_pages": rendered_pages}
+
+
+def extract_from_docx(path: Path) -> dict[str, Any]:
+    """Pure stdlib OpenXML extractor for .docx papers."""
+    paras: list[str] = []
+    with zipfile.ZipFile(path, "r") as zf:
+        if "word/document.xml" in zf.namelist():
+            root = ET.fromstring(zf.read("word/document.xml"))
+            for p in root.iter():
+                if p.tag.endswith("}p"):
+                    txt = "".join(t.text or "" for t in p.iter() if t.tag.endswith("}t")).strip()
+                    if txt:
+                        paras.append(txt)
+    full = "\n".join(paras)
+    return {"backend": "stdlib_docx_zip", "pages": [{"page": 1, "char_count": len(full), "text": full}], "extracted_images": [], "rendered_pages": []}
+
+
+def extract_from_tex(path: Path) -> dict[str, Any]:
+    """Lightweight LaTeX paper extractor preserving sections, captions, and equations."""
+    raw = path.read_text(encoding="utf-8-sig", errors="replace")
+    raw = re.sub(r"(?<!\\)%.*$", "", raw, flags=re.MULTILINE)
+    raw = re.sub(r"\\(?:sub)*section\*?\{([^}]+)\}", r"\n## \1\n", raw)
+    raw = re.sub(r"\\caption\{([^}]+)\}", r"\nFigure Caption: \1\n", raw)
+    return {"backend": "latex_text", "pages": [{"page": 1, "char_count": len(raw), "text": raw}], "extracted_images": [], "rendered_pages": []}
 
 
 def extract_from_text_file(path: Path) -> dict[str, Any]:
     txt = path.read_text(encoding="utf-8-sig", errors="replace")
-    return {"backend": "text_file", "pages": [{"page": 1, "char_count": len(txt), "text": txt}], "extracted_images": []}
+    return {"backend": "text_file", "pages": [{"page": 1, "char_count": len(txt), "text": txt}], "extracted_images": [], "rendered_pages": []}
 
 
 def index_evidence(source_name: str, pages: list[dict[str, Any]]) -> dict[str, Any]:
@@ -112,9 +154,10 @@ def index_evidence(source_name: str, pages: list[dict[str, Any]]) -> dict[str, A
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Extract grounded sections, figures, tables, and numerical anchors from a paper PDF or Markdown.")
-    parser.add_argument("--input", required=True, help="Path to paper PDF or Markdown/TXT file")
+    parser = argparse.ArgumentParser(description="Extract grounded sections, figures, tables, and numerical anchors from a paper PDF, DOCX, LaTeX, or Markdown.")
+    parser.add_argument("--input", required=True, help="Path to paper PDF, DOCX, TEX, or Markdown/TXT file")
     parser.add_argument("--extract-images-dir", help="Optional directory to extract embedded PDF images")
+    parser.add_argument("--render-pages-dir", help="Optional directory to render PDF pages at 150 DPI (useful for cropping vector figures)")
     parser.add_argument("--out", required=True, help="Output paper_index.json path")
     args = parser.parse_args()
 
@@ -123,11 +166,22 @@ def main() -> int:
         print(json.dumps({"ok": False, "error": f"Input file not found: {in_path}"}), file=sys.stderr)
         return 1
 
+    ext = in_path.suffix.lower()
     img_dir = Path(args.extract_images_dir) if args.extract_images_dir else None
-    raw = extract_from_pdf(in_path, img_dir) if in_path.suffix.lower() == ".pdf" else extract_from_text_file(in_path)
+    pg_dir = Path(args.render_pages_dir) if args.render_pages_dir else None
+    if ext == ".pdf":
+        raw = extract_from_pdf(in_path, img_dir, pg_dir)
+    elif ext == ".docx":
+        raw = extract_from_docx(in_path)
+    elif ext == ".tex":
+        raw = extract_from_tex(in_path)
+    else:
+        raw = extract_from_text_file(in_path)
     idx = index_evidence(in_path.name, raw["pages"])
+    idx["file_sha256"] = sha256_file(in_path)
     idx["backend"] = raw["backend"]
     idx["extracted_images"] = raw["extracted_images"]
+    idx["rendered_pages"] = raw.get("rendered_pages", [])
     idx["pages_preview"] = [{"page": p["page"], "char_count": p["char_count"], "text_head": p["text"][:400]} for p in raw["pages"]]
 
     out_p = Path(args.out)

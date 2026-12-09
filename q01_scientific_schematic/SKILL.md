@@ -131,7 +131,7 @@ python3 "$SKILL_DIR/scripts/build_result_json.py" \
 | :--- | :--- |
 | Source text contradicts or leaves a link ambiguous | Render edge with `"relation": "uncertain"` (dashed gray + `?`), record exact quote in `uncertainty[]`; never guess polarity. |
 | Missing CJK font in system | Read `probe_env_and_case.py` output; select verified installed CJK font or record explicit limitation in `limitations[]`. |
-| Existing SVG has non-standard IDs in Edit Mode | Inspect target element IDs/tags via XML before writing `edit_patch.json`; never wipe original layers. |
+| Existing SVG has non-standard/missing IDs in Edit Mode | Use `svg_source_edit.py --text-replace "Old=New" --color-map "#old=#new" --out-pdf ... --out-png ...` (or `replace_text` / `recolor` ops in `edit_patch.json`); automatically verifies `geometry_invariant_verified` without wiping original layers. |
 | EPS/TIFF backend (`inkscape`/`pdftops`/`PIL`) unavailable | Keep SVG + PDF + PNG exports intact, set `limitations` honestly without fabricating missing formats. |
 | Budget running low (>45 requests or >650s) | Immediately export current best verified SVG + PDF/PNG and build honest `result.json` (`status: "partial"` if incomplete). |
 
@@ -141,9 +141,9 @@ python3 "$SKILL_DIR/scripts/build_result_json.py" \
 
 - `scripts/probe_env_and_case.py`: Environment, font (`fc-list`), renderer, and Harbor case/contract inspector.
 - `scripts/schematic_ir_to_svg.py`: Grounded Entity-Relation IR -> 6-layer editable SVG compiler + CSV live refresh + `traceability_map.json`.
-- `scripts/svg_source_edit.py`: Source-preserving SVG DOM patcher + automatic legend re-sync + `change_records.json`.
-- `scripts/render_and_audit_svg.py`: Multi-backend exporter (`rsvg-convert` / `inkscape` / `cairosvg` / `pymupdf`) + geometric/typography/legend/traceability auditor.
-- `scripts/build_result_json.py`: Harbor `result.json` assembler preserving `case_id` and all `output_contract` fields.
+- `scripts/svg_source_edit.py`: Universal source-preserving SVG DOM patcher (supports ID-based ops + ID-less `--text-replace`/`--color-map`, `geometry_sha256` invariance proof, legend re-sync, direct PDF/PNG re-export, and `change_records.json`).
+- `scripts/render_and_audit_svg.py`: Multi-backend exporter (`rsvg-convert` / `inkscape` / `cairosvg` / `pymupdf`) + geometric/typography/legend/traceability/PNG non-blank auditor.
+- `scripts/build_result_json.py`: Harbor `result.json` + Markdown `schematic_provenance_report.md` assembler preserving `case_id` and all `output_contract` fields.
 - `references/schematic_grammar.md`: Complete IR schema, visual interaction grammar, layout rules, and DOM preservation contract.
 - `references/journal_export_presets.json`: Nature/Science/Cell/IEEE/Academic_CJK print column widths, font minimums, colorblind-safe palettes, and relation styles.
 - `examples/minimal_schematic_ir.json` & `examples/minimal_edit_patch.json`: `[EXAMPLE ONLY]` synthetic minimal inputs demonstrating full workflow syntax.

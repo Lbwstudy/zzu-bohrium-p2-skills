@@ -29,6 +29,21 @@ def extract_contract_keys(case_data: dict[str, Any]) -> list[str]:
     return []
 
 
+def _render_adapt_report(result: dict[str, Any], t_con: dict[str, Any], f_aud: dict[str, Any]) -> str:
+    s = result["template_adaptation_summary"]
+    bc = s.get("batch_consistency", {})
+    lines = [
+        f"# Academic PPT Template Adaptation & Fidelity Report (`{result['case_id']}`)",
+        "",
+        f"- **Status**: `{result['status']}` | **Slides**: `{s.get('slide_count')}` | **Preview Mode**: `{result['export_checks'].get('preview_mode')}`",
+        f"- **Frozen Template Master/Theme Inherited (SHA-256 Byte-Identical)**: `{s.get('template_master_inherited')}`",
+        f"- **Target Slide Size**: `{t_con.get('slide_size', {}).get('aspect_label', 'N/A')}` ({t_con.get('slide_size', {}).get('width_mm', '?')} × {t_con.get('slide_size', {}).get('height_mm', '?')} mm)",
+        f"- **Batch Consistency**: `{json.dumps(bc, ensure_ascii=False)}`",
+        f"- **Audit Passed**: `{result['export_checks'].get('audit_passed')}` (issues=`{len(result['export_checks'].get('issues', []))}`, warnings=`{len(result['export_checks'].get('warnings', []))}`)",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build Harbor-compliant result.json for Challenge 9.")
     parser.add_argument("--case-json")
@@ -126,8 +141,11 @@ def main() -> int:
 
     op = Path(args.out)
     op.parent.mkdir(parents=True, exist_ok=True)
+    report_p = op.parent / "template_adaptation_report.md"
+    result["artifacts"]["adaptation_audit_report"] = str(report_p)
+    report_p.write_text(_render_adapt_report(result, t_con, f_aud), encoding="utf-8")
     op.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"ok": True, "out": str(op), "status": status, "contract_keys_preserved": contract_keys}, ensure_ascii=False, indent=2))
+    print(json.dumps({"ok": True, "out": str(op), "report": str(report_p), "status": status, "contract_keys_preserved": contract_keys}, ensure_ascii=False, indent=2))
     return 0
 
 

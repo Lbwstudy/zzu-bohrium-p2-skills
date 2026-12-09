@@ -29,6 +29,24 @@ def extract_contract_keys(case_data: dict[str, Any]) -> list[str]:
     return []
 
 
+def _render_paper_deck_report(result: dict[str, Any], ev_map: dict[str, Any], audit: dict[str, Any]) -> str:
+    lines = [
+        f"# Paper-to-Academic-PPT Evidence & Audit Report (`{result['case_id']}`)",
+        "",
+        f"- **Status**: `{result['status']}` | **Slides**: `{result['slide_count']}` | **Preview Mode**: `{result['export_checks'].get('preview_mode')}`",
+        f"- **Editable PPTX**: `{result['artifacts'].get('editable_pptx')}`",
+        f"- **Audit Passed**: `{result['export_checks'].get('audit_passed')}` (issues=`{len(result['export_checks'].get('issues', []))}`, warnings=`{len(result['export_checks'].get('warnings', []))}`)",
+        "",
+        "## Slide-by-Slide Evidence Grounding Matrix",
+        "| Slide | Title | Grounded Paper Refs |",
+        "| :--- | :--- | :--- |",
+    ]
+    for sl in ev_map.get("slides", []):
+        refs = ", ".join(str(r.get("locator") or r.get("ref") or r.get("id") or r) for r in sl.get("evidence_refs", [])[:6])
+        lines.append(f"| {sl.get('slide_index')} | {str(sl.get('title', ''))[:55]} | {refs or '—'} |")
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build Harbor-compliant result.json for Challenge 6.")
     parser.add_argument("--case-json", help="Path to /input/case.json")
@@ -128,8 +146,11 @@ def main() -> int:
 
     out_p = Path(args.out)
     out_p.parent.mkdir(parents=True, exist_ok=True)
+    report_p = out_p.parent / "deck_evidence_report.md"
+    result["artifacts"]["evidence_report"] = str(report_p)
+    report_p.write_text(_render_paper_deck_report(result, ev_map, audit), encoding="utf-8")
     out_p.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"ok": True, "out": str(out_p), "status": status, "contract_keys_preserved": contract_keys}, ensure_ascii=False, indent=2))
+    print(json.dumps({"ok": True, "out": str(out_p), "report": str(report_p), "status": status, "contract_keys_preserved": contract_keys}, ensure_ascii=False, indent=2))
     return 0
 
 

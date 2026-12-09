@@ -439,12 +439,34 @@ def patch_deck_ooxml_byte_preserving(in_pptx: Path, patch: dict[str, Any], out_p
                 root = ET.fromstring(raw)
                 changed = False
                 sps = [el for el in root.iter() if el.tag == f"{{{P_NS}}}sp"]
+                def _sp_geom(sp_el: ET.Element) -> tuple[int, int, int, int]:
+                    off = next(sp_el.iter(f"{{{A_NS}}}off"), None)
+                    ext = next(sp_el.iter(f"{{{A_NS}}}ext"), None)
+                    return (
+                        int(off.attrib.get("x", 0)) if off is not None else 0,
+                        int(off.attrib.get("y", 0)) if off is not None else 0,
+                        int(ext.attrib.get("cx", 0)) if ext is not None else 0,
+                        int(ext.attrib.get("cy", 0)) if ext is not None else 0,
+                    )
+
+                def _sp_text(sp_el: ET.Element) -> str:
+                    return "".join(t.text or "" for t in sp_el.iter(f"{{{A_NS}}}t")).strip()
+
+                def _pick_title_sp() -> ET.Element | None:
+                    ph_hit = next((s for s in sps if any(ph.attrib.get("type") in ("title", "ctrTitle") for ph in s.iter(f"{{{P_NS}}}ph"))), None)
+                    if ph_hit is not None:
+                        return ph_hit
+                    text_sps = [s for s in sps if s.find(f"{{{P_NS}}}txBody") is not None and _sp_text(s)]
+                    if not text_sps:
+                        return sps[0] if sps else None
+                    return min(text_sps, key=lambda s: _sp_geom(s)[1])
+
                 for op_item in by_slide[sidx]:
                     op = str(op_item.get("op", ""))
                     if op == "update_title" and sps:
                         new_t = str(op_item["new_title"])
-                        title_sp = next((s for s in sps if any(ph.attrib.get("type") in ("title", "ctrTitle") for ph in s.iter(f"{{{P_NS}}}ph"))), sps[0])
-                        txb = title_sp.find(f"{{{P_NS}}}txBody")
+                        title_sp = _pick_title_sp()
+                        txb = title_sp.find(f"{{{P_NS}}}txBody") if title_sp is not None else None
                         if txb is not None:
                             old_t = "".join(t.text or "" for t in txb.iter(f"{{{A_NS}}}t"))
                             for p in list(txb.findall(f"{{{A_NS}}}p")):
@@ -452,6 +474,8 @@ def patch_deck_ooxml_byte_preserving(in_pptx: Path, patch: dict[str, Any], out_p
                             p_el = ET.SubElement(txb, f"{{{A_NS}}}p")
                             r_el = ET.SubElement(p_el, f"{{{A_NS}}}r")
                             rpr = ET.SubElement(r_el, f"{{{A_NS}}}rPr", {"lang": "zh-CN", "sz": "2100", "b": "1"})
+                            sfill = ET.SubElement(rpr, f"{{{A_NS}}}solidFill")
+                            ET.SubElement(sfill, f"{{{A_NS}}}srgbClr", {"val": "0F2942"})
                             ET.SubElement(rpr, f"{{{A_NS}}}latin", {"typeface": font_name})
                             ET.SubElement(rpr, f"{{{A_NS}}}ea", {"typeface": font_name})
                             t_el = ET.SubElement(r_el, f"{{{A_NS}}}t")
@@ -460,7 +484,8 @@ def patch_deck_ooxml_byte_preserving(in_pptx: Path, patch: dict[str, Any], out_p
                             records.append({"slide_index": sidx, "op": op, "applied": True, "before": old_t, "after": new_t, "reason": op_item.get("reason", "")})
                     elif op == "update_bullets" and len(sps) >= 2:
                         new_bullets = [str(b).strip() for b in op_item.get("bullets", []) if str(b).strip()]
-                        body_sp = next(
+                        title_sp = _pick_title_sp()
+                        ph_body = next(
                             (
                                 s
                                 for s in sps
@@ -470,25 +495,84 @@ def patch_deck_ooxml_byte_preserving(in_pptx: Path, patch: dict[str, Any], out_p
                                     for ph in s.iter(f"{{{P_NS}}}ph")
                                 )
                             ),
-                            sps[1],
+                            None,
                         )
-                        is_ph_body = any(True for _ in body_sp.iter(f"{{{P_NS}}}ph"))
-                        txb = body_sp.find(f"{{{P_NS}}}txBody")
-                        if txb is not None:
-                            old_b = ["".join(t.text or "" for t in p.iter(f"{{{A_NS}}}t")).strip() for p in txb.findall(f"{{{A_NS}}}p")]
-                            for p in list(txb.findall(f"{{{A_NS}}}p")):
-                                txb.remove(p)
-                            for btxt in new_bullets:
-                                p_el = ET.SubElement(txb, f"{{{A_NS}}}p")
-                                r_el = ET.SubElement(p_el, f"{{{A_NS}}}r")
-                                rpr = ET.SubElement(r_el, f"{{{A_NS}}}rPr", {"lang": "zh-CN", "sz": "1500"})
-                                ET.SubElement(rpr, f"{{{A_NS}}}latin", {"typeface": font_name})
-                                ET.SubElement(rpr, f"{{{A_NS}}}ea", {"typeface": font_name})
-                                t_el = ET.SubElement(r_el, f"{{{A_NS}}}t")
-                                clean_b = btxt.lstrip("•-– ").strip()
-                                t_el.text = clean_b if is_ph_body else f"• {clean_b}"
-                            changed = True
-                            records.append({"slide_index": sidx, "op": op, "applied": True, "before": old_b, "after": new_bullets, "reason": op_item.get("reason", "")})
+                        if ph_body is not None:
+                            txb = ph_body.find(f"{{{P_NS}}}txBody")
+                            if txb is not None:
+                                old_b = ["".join(t.text or "" for t in p.iter(f"{{{A_NS}}}t")).strip() for p in txb.findall(f"{{{A_NS}}}p")]
+                                for p in list(txb.findall(f"{{{A_NS}}}p")):
+                                    txb.remove(p)
+                                for btxt in new_bullets:
+                                    p_el = ET.SubElement(txb, f"{{{A_NS}}}p")
+                                    r_el = ET.SubElement(p_el, f"{{{A_NS}}}r")
+                                    rpr = ET.SubElement(r_el, f"{{{A_NS}}}rPr", {"lang": "zh-CN", "sz": "1500"})
+                                    sfill = ET.SubElement(rpr, f"{{{A_NS}}}solidFill")
+                                    ET.SubElement(sfill, f"{{{A_NS}}}srgbClr", {"val": "1E293B"})
+                                    ET.SubElement(rpr, f"{{{A_NS}}}latin", {"typeface": font_name})
+                                    ET.SubElement(rpr, f"{{{A_NS}}}ea", {"typeface": font_name})
+                                    t_el = ET.SubElement(r_el, f"{{{A_NS}}}t")
+                                    t_el.text = btxt.lstrip("•-– ").strip()
+                                changed = True
+                                records.append({"slide_index": sidx, "op": op, "applied": True, "mode": "placeholder", "before": old_b, "after": new_bullets, "reason": op_item.get("reason", "")})
+                        else:
+                            # Custom/card slide without OOXML body placeholder: skip thin accent lines, badges, footers
+                            cands = []
+                            for s in sps:
+                                if s is title_sp or s.find(f"{{{P_NS}}}txBody") is None:
+                                    continue
+                                txt = _sp_text(s)
+                                x, y, cx, cy = _sp_geom(s)
+                                if not txt or cy < 320000 or cx < 1200000 or y > 5900000:
+                                    continue
+                                if re.fullmatch(r"\d{1,2}|\d+\s*/\s*\d+", txt):
+                                    continue
+                                cands.append((y, cx * cy, s, txt))
+                            cands.sort(key=lambda t: t[0])
+                            if len(cands) >= 2:
+                                # Card-based bullet layout: patch each card text shape 1-to-1
+                                old_b = [c[3] for c in cands]
+                                for ci, (_, _, card_sp, _) in enumerate(cands):
+                                    txb = card_sp.find(f"{{{P_NS}}}txBody")
+                                    if txb is None:
+                                        continue
+                                    for p in list(txb.findall(f"{{{A_NS}}}p")):
+                                        txb.remove(p)
+                                    if ci < len(new_bullets):
+                                        items_here = new_bullets[ci:] if (ci == len(cands) - 1 and len(new_bullets) > len(cands)) else [new_bullets[ci]]
+                                        for btxt in items_here:
+                                            p_el = ET.SubElement(txb, f"{{{A_NS}}}p")
+                                            r_el = ET.SubElement(p_el, f"{{{A_NS}}}r")
+                                            rpr = ET.SubElement(r_el, f"{{{A_NS}}}rPr", {"lang": "zh-CN", "sz": "1400"})
+                                            sfill = ET.SubElement(rpr, f"{{{A_NS}}}solidFill")
+                                            ET.SubElement(sfill, f"{{{A_NS}}}srgbClr", {"val": "1E293B"})
+                                            ET.SubElement(rpr, f"{{{A_NS}}}latin", {"typeface": font_name})
+                                            ET.SubElement(rpr, f"{{{A_NS}}}ea", {"typeface": font_name})
+                                            t_el = ET.SubElement(r_el, f"{{{A_NS}}}t")
+                                            t_el.text = btxt.lstrip("•-– ").strip()
+                                    else:
+                                        ET.SubElement(txb, f"{{{A_NS}}}p")
+                                changed = True
+                                records.append({"slide_index": sidx, "op": op, "applied": True, "mode": "card_shapes", "before": old_b, "after": new_bullets, "reason": op_item.get("reason", "")})
+                            elif cands:
+                                body_sp = max(cands, key=lambda t: t[1])[2]
+                                txb = body_sp.find(f"{{{P_NS}}}txBody")
+                                if txb is not None:
+                                    old_b = ["".join(t.text or "" for t in p.iter(f"{{{A_NS}}}t")).strip() for p in txb.findall(f"{{{A_NS}}}p")]
+                                    for p in list(txb.findall(f"{{{A_NS}}}p")):
+                                        txb.remove(p)
+                                    for btxt in new_bullets:
+                                        p_el = ET.SubElement(txb, f"{{{A_NS}}}p")
+                                        r_el = ET.SubElement(p_el, f"{{{A_NS}}}r")
+                                        rpr = ET.SubElement(r_el, f"{{{A_NS}}}rPr", {"lang": "zh-CN", "sz": "1450"})
+                                        sfill = ET.SubElement(rpr, f"{{{A_NS}}}solidFill")
+                                        ET.SubElement(sfill, f"{{{A_NS}}}srgbClr", {"val": "1E293B"})
+                                        ET.SubElement(rpr, f"{{{A_NS}}}latin", {"typeface": font_name})
+                                        ET.SubElement(rpr, f"{{{A_NS}}}ea", {"typeface": font_name})
+                                        t_el = ET.SubElement(r_el, f"{{{A_NS}}}t")
+                                        t_el.text = f"• {btxt.lstrip('•-– ').strip()}"
+                                    changed = True
+                                    records.append({"slide_index": sidx, "op": op, "applied": True, "mode": "largest_textbox", "before": old_b, "after": new_bullets, "reason": op_item.get("reason", "")})
                     elif op == "replace_text":
                         find_s, rep_s = str(op_item["find"]), str(op_item["replace"])
                         cnt = 0

@@ -33,6 +33,30 @@ def extract_contract_keys(case_data: dict[str, Any]) -> list[str]:
     return []
 
 
+def _render_route_report(result: dict[str, Any], trace: dict[str, Any], topo: dict[str, Any], changes: dict[str, Any]) -> str:
+    lines = [
+        f"# Apparatus & Technical Route Provenance Report (`{result['case_id']}`)",
+        "",
+        f"- **Status**: `{result['status']}` | **Topology Audit**: `{result['export_checks'].get('topology_passed')}` | **SVG Audit**: `{result['export_checks'].get('svg_audit_passed')}`",
+        f"- **Editable Source**: `{result['artifacts'].get('editable_source')}`",
+        f"- **Exports**: PDF=`{result['artifacts'].get('pdf_preview')}`, PNG=`{result['artifacts'].get('png_preview')}`",
+    ]
+    if changes:
+        lines.append(
+            f"- **Edit Geometry Invariance**: `geometry_invariant_verified = {changes.get('geometry_invariant_verified')}` "
+            f"(applied `{changes.get('operations_applied', len(result['change_records']))}` ops)"
+        )
+    if result.get("sources"):
+        lines.extend(["", "## Grounded Units & Streams (Sample up to 25)", "| Element | Source Reference |", "| :--- | :--- |"])
+        for s in result["sources"][:25]:
+            lines.append(f"| `{s.get('element')}` | {s.get('source_ref')} |")
+    if result.get("uncertainty"):
+        lines.extend(["", "## Explicit Uncertainties"])
+        for u in result["uncertainty"]:
+            lines.append(f"- {json.dumps(u, ensure_ascii=False)}")
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build Harbor-compliant result.json for Challenge 4.")
     parser.add_argument("--case-json", help="Path to /input/case.json")
@@ -140,8 +164,11 @@ def main() -> int:
 
     out_p = Path(args.out)
     out_p.parent.mkdir(parents=True, exist_ok=True)
+    report_p = out_p.parent / "route_provenance_report.md"
+    result["artifacts"]["provenance_report"] = str(report_p)
+    report_p.write_text(_render_route_report(result, trace, topo, changes), encoding="utf-8")
     out_p.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"ok": True, "out": str(out_p), "status": status, "contract_keys_preserved": contract_keys}, ensure_ascii=False, indent=2))
+    print(json.dumps({"ok": True, "out": str(out_p), "report": str(report_p), "status": status, "contract_keys_preserved": contract_keys}, ensure_ascii=False, indent=2))
     return 0
 
 

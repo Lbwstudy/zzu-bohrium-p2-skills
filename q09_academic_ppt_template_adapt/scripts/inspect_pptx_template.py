@@ -153,6 +153,12 @@ def inspect_template(tpl_path: Path) -> dict[str, Any]:
             "footer": {"x": int(cx * 0.055), "y": int(cy * 0.905), "cx": int(cx * 0.78), "cy": int(cy * 0.06)},
             "slide_num": {"x": int(cx * 0.85), "y": int(cy * 0.905), "cx": int(cx * 0.10), "cy": int(cy * 0.06)},
         },
+        "aspect_migration_guidance": {
+            "target_aspect": "16:9" if abs(aspect - 16 / 9) < 0.05 else ("4:3" if abs(aspect - 4 / 3) < 0.05 else "custom"),
+            "lock_image_aspect_ratio": True,
+            "max_allowed_distortion_pct": 2.0,
+            "reflow_strategy": "Use two-column or side-by-side figure+bullets when migrating 4:3 -> 16:9; never stretch images non-uniformly.",
+        },
         "layouts": layouts_info,
     }
 

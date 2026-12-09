@@ -29,6 +29,23 @@ def extract_contract_keys(case_data: dict[str, Any]) -> list[str]:
     return []
 
 
+def _render_edit_report(result: dict[str, Any], diff_data: dict[str, Any], audit: dict[str, Any]) -> str:
+    vd = result["version_diff_summary"]
+    lines = [
+        f"# Academic PPT Generation & Edit Audit Report (`{result['case_id']}`)",
+        "",
+        f"- **Status**: `{result['status']}` | **Preview Mode**: `{result['export_checks'].get('preview_mode')}`",
+        f"- **Master/Theme Preserved (SHA-256 Byte-Identical)**: `{vd.get('master_preserved')}`",
+        f"- **Modified Slides**: `{vd.get('modified_slides')}` | **Untouched Byte-Identical Slides**: `{vd.get('untouched_slides_byte_identical')}`",
+        f"- **Audit Passed**: `{result['export_checks'].get('audit_passed')}` (issues=`{len(result['export_checks'].get('issues', []))}`, warnings=`{len(result['export_checks'].get('warnings', []))}`)",
+    ]
+    if result.get("change_records"):
+        lines.extend(["", "## Logged Change Operations", "| # | Operation | Target | Detail |", "| :--- | :--- | :--- | :--- |"])
+        for i, cr in enumerate(result["change_records"][:25], start=1):
+            lines.append(f"| {i} | `{cr.get('op', '')}` | `{cr.get('slide_index', cr.get('target', ''))}` | {json.dumps({k: v for k, v in cr.items() if k not in ('op', 'slide_index')}, ensure_ascii=False)[:90]} |")
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build Harbor-compliant result.json for Challenge 7.")
     parser.add_argument("--case-json", help="Path to /input/case.json")
@@ -122,8 +139,11 @@ def main() -> int:
 
     op = Path(args.out)
     op.parent.mkdir(parents=True, exist_ok=True)
+    report_p = op.parent / "deck_edit_audit_report.md"
+    result["artifacts"]["edit_audit_report"] = str(report_p)
+    report_p.write_text(_render_edit_report(result, diff_data, audit), encoding="utf-8")
     op.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"ok": True, "out": str(op), "status": status, "contract_keys_preserved": contract_keys}, ensure_ascii=False, indent=2))
+    print(json.dumps({"ok": True, "out": str(op), "report": str(report_p), "status": status, "contract_keys_preserved": contract_keys}, ensure_ascii=False, indent=2))
     return 0
 
 

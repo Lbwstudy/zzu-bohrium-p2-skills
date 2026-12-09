@@ -16,6 +16,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import re
 import shutil
 import struct
@@ -70,6 +71,9 @@ def master_theme_hashes(pptx_path: Path) -> tuple[dict[str, str], str]:
 
 
 def find_soffice() -> str | None:
+    env_p = os.environ.get("SOFFICE_PATH")
+    if env_p and Path(env_p).exists():
+        return env_p
     hit = shutil.which("soffice") or shutil.which("libreoffice")
     if hit:
         return hit

@@ -287,7 +287,16 @@ def export_svg(svg_path: Path, out_pdf: Path | None, out_png: Path | None, dpi: 
             except Exception as exc:
                 results["limitations"].append(f"PNG export fallback error: {exc}")
         if png_done:
-            results["artifacts"]["png"] = {"path": str(out_png), "bytes": out_png.stat().st_size, "dpi": dpi}
+            png_meta: dict[str, Any] = {"path": str(out_png), "bytes": out_png.stat().st_size, "dpi": dpi}
+            try:
+                from PIL import Image, ImageStat  # type: ignore
+                with Image.open(out_png) as im:
+                    st = ImageStat.Stat(im.convert("RGB"))
+                    png_meta["width_px"], png_meta["height_px"] = im.size
+                    png_meta["non_blank"] = max(st.stddev) > 2.0
+            except Exception:
+                pass
+            results["artifacts"]["png"] = png_meta
         else:
             results["limitations"].append("No working SVG->PNG backend available.")
 
