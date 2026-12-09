@@ -1,0 +1,69 @@
+{
+  "_example_notice": "[EXAMPLE ONLY] Synthetic paper-to-PPT deck plan demonstrating narrative restructuring, per-slide evidence mapping, attribution separation, and non-redundant speaker notes. Not a formal benchmark case.",
+  "title": "Sparse-Attention Seismic Waveform Denoising [EXAMPLE ONLY]",
+  "source_paper": "synthetic_paper_example.md",
+  "slides": [
+    {
+      "role": "title",
+      "title": "Sparse-Attention Seismic Waveform Denoising",
+      "subtitle": "Synthetic Demo Paper | Group Seminar (10 min) [EXAMPLE ONLY]",
+      "speaker_notes": "Welcome everyone. Over the next ten minutes I will walk through the noise bottleneck in microseismic monitoring, our sparse-attention architecture, and where the method still reaches its physical limits.",
+      "evidence_refs": [
+        { "source_file": "synthetic_paper_example.md", "locator": "p.1 Title/Abstract", "evidence_type": "text_claim", "attribution": "this_work", "verbatim_anchor": "Sparse-Attention Seismic Waveform Denoising" }
+      ]
+    },
+    {
+      "role": "content",
+      "title": "Urban Noise Masks Weak Microseismic P-Wave Onsets Below -5 dB SNR",
+      "bullets": [
+        "Field borehole arrays lose >42% weak events under heavy traffic noise",
+        "Conventional bandpass filters distort high-frequency P-wave polarity",
+        "Goal: recover arrival time within 8 ms without distorting waveform phase"
+      ],
+      "speaker_notes": "Transition: Starting from the field monitoring bottleneck. Emphasis: Pay attention to polarity preservation—even if SNR improves, a 15 ms phase shift invalidates focal-mechanism inversion. Q&A Cue: Cite Fig. 1 noise spectra if asked about frequency overlap.",
+      "evidence_refs": [
+        { "source_file": "synthetic_paper_example.md", "locator": "p.1 Sec.1 & Fig. 1", "evidence_type": "experimental_data", "attribution": "this_work", "verbatim_anchor": "42% missed events below -5 dB SNR" }
+      ]
+    },
+    {
+      "role": "content",
+      "title": "Multi-Scale Sparse Attention Cuts Long-Trace Complexity by 68%",
+      "bullets": [
+        "Three-band wavelet tokenizer isolates impulsive P/S arrivals",
+        "Block-sparse temporal attention spans 60 s windows at O(L log L)",
+        "Phase-consistency loss penalizes onset shift directly in time domain"
+      ],
+      "speaker_notes": "Transition: Moving from problem constraints to architecture design. Emphasis: Note that Fig. 2 is a conceptual architecture schematic, not experimental measurements; the 68% FLOP reduction is measured on 60-second 100 Hz traces. Q&A Cue: Refer to Sec. 2.2 Eq. (3) for loss weights.",
+      "evidence_refs": [
+        { "source_file": "synthetic_paper_example.md", "locator": "p.3 Fig. 2 & Sec.2.2", "evidence_type": "schematic_diagram", "attribution": "this_work", "verbatim_anchor": "68% FLOP reduction on 60 s traces" }
+      ]
+    },
+    {
+      "role": "content",
+      "title": "SNR Improves by +11.4 dB Outperforming Prior DeepDenoiser Baseline",
+      "bullets": [
+        "This work achieves +11.4 dB mean SNR gain on 1,200 held-out test traces",
+        "Prior DeepDenoiser baseline reaches +8.1 dB under identical noise mix",
+        "Median P-wave picking error drops from 14.2 ms to 5.6 ms (Table 1)"
+      ],
+      "speaker_notes": "Transition: Now turning to quantitative evaluation on the held-out borehole benchmark. Emphasis: Explicitly separate our +11.4 dB result from the published DeepDenoiser baseline (+8.1 dB) re-evaluated on the same split. Q&A Cue: Point to Table 1 rows 2–4 for per-SNR breakdown.",
+      "evidence_refs": [
+        { "source_file": "synthetic_paper_example.md", "locator": "p.5 Table 1", "evidence_type": "experimental_data", "attribution": "this_work", "verbatim_anchor": "+11.4 dB mean SNR gain; 5.6 ms median P-pick error" },
+        { "source_file": "synthetic_paper_example.md", "locator": "p.5 Table 1 (Baseline)", "evidence_type": "baseline_prior_work", "attribution": "prior_work", "verbatim_anchor": "DeepDenoiser +8.1 dB; 14.2 ms error" }
+      ]
+    },
+    {
+      "role": "content",
+      "title": "Scope Limits & Takeaways: Strong Below 50 Hz, Sensitive to Sensor Clipping",
+      "bullets": [
+        "Validated on 100 Hz borehole geophones; untested on DAS fiber arrays",
+        "Saturated/clipped waveforms still degrade amplitude recovery (Sec. 4.3)",
+        "Takeaway: sparse phase-aware attention enables real-time weak-event recovery"
+      ],
+      "speaker_notes": "Transition: Wrapping up with honest operational boundaries before opening for questions. Emphasis: Do not extrapolate these numbers to clipped near-field strong-motion records or DAS arrays without retraining. Q&A Cue: Sec. 4.3 discusses future dynamic-range augmentation.",
+      "evidence_refs": [
+        { "source_file": "synthetic_paper_example.md", "locator": "p.7 Sec.4.3 Limitations", "evidence_type": "text_claim", "attribution": "this_work", "verbatim_anchor": "untested on DAS; sensitive to clipped waveforms" }
+      ]
+    }
+  ]
+}

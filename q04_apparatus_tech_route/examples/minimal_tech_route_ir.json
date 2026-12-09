@@ -1,0 +1,70 @@
+{
+  "_example_notice": "[EXAMPLE ONLY] Synthetic 3-phase research technical roadmap IR with numbered steps, cross-stage dependencies, and milestones. Not a formal benchmark case.",
+  "mode": "technical_route",
+  "title": "Three-Phase Solid-State Electrolyte Research Roadmap [EXAMPLE ONLY]",
+  "subtitle": "Demonstrates staged swimlanes (Phase 1 -> Phase 3), numbered steps, milestones, and explicit cross-stage feedback loop",
+  "phases": [
+    { "id": "p1", "label": "Phase 1: Screening & Synthesis", "source_ref": "proposal_example.md:Sec1" },
+    { "id": "p2", "label": "Phase 2: Interface Engineering", "source_ref": "proposal_example.md:Sec2" },
+    { "id": "p3", "label": "Phase 3: Full-Cell Validation", "source_ref": "proposal_example.md:Sec3" }
+  ],
+  "units": [
+    {
+      "id": "st1",
+      "type": "step_box",
+      "step_number": 1,
+      "phase_id": "p1",
+      "label": "DFT & ML Ion-Conductivity Screening",
+      "specs": "Target: sigma > 5 mS/cm",
+      "row": 0,
+      "source_ref": "proposal_example.md:Sec1.1"
+    },
+    {
+      "id": "st2",
+      "type": "milestone",
+      "step_number": 2,
+      "phase_id": "p1",
+      "label": "M1: Top-5 Phase-Pure Powders",
+      "specs": "XRD + EIS verified",
+      "row": 1,
+      "source_ref": "proposal_example.md:Sec1.2"
+    },
+    {
+      "id": "st3",
+      "type": "step_box",
+      "step_number": 3,
+      "phase_id": "p2",
+      "label": "ALD Interlayer Coating",
+      "specs": "3 nm LiNbO3 conformal film",
+      "row": 0,
+      "source_ref": "proposal_example.md:Sec2.1"
+    },
+    {
+      "id": "st4",
+      "type": "decision",
+      "step_number": 4,
+      "phase_id": "p2",
+      "label": "R_int < 20 Ohm·cm2?",
+      "specs": "Symmetric Li|SE|Li gate",
+      "row": 1,
+      "source_ref": "proposal_example.md:Sec2.2"
+    },
+    {
+      "id": "st5",
+      "type": "milestone",
+      "step_number": 5,
+      "phase_id": "p3",
+      "label": "M3: Pouch Cell 500-Cycle Demo",
+      "specs": ">80% retention @ 0.5C",
+      "row": 0,
+      "source_ref": "proposal_example.md:Sec3.1"
+    }
+  ],
+  "streams": [
+    { "id": "d1", "from": "st1", "to": "st2", "stream_type": "dependency", "label": "Candidate shortlist", "source_ref": "proposal_example.md:Sec1.2" },
+    { "id": "d2", "from": "st2", "to": "st3", "stream_type": "dependency", "label": "Sintered pellets", "source_ref": "proposal_example.md:Sec2.1" },
+    { "id": "d3", "from": "st3", "to": "st4", "stream_type": "dependency", "label": "EIS gate check", "source_ref": "proposal_example.md:Sec2.2" },
+    { "id": "d4", "from": "st4", "to": "st5", "stream_type": "dependency", "label": "Pass -> scale-up", "source_ref": "proposal_example.md:Sec3.1" },
+    { "id": "fb1", "from": "st4", "to": "st1", "stream_type": "recycle", "label": "Fail -> re-screen dopant", "source_ref": "proposal_example.md:Sec2.3" }
+  ]
+}

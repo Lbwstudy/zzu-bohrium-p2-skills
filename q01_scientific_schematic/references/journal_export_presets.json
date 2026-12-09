@@ -1,0 +1,287 @@
+{
+  "schema_version": "1.0.0",
+  "description": "Publication-grade journal figure export presets, print typography limits, line weights, and colorblind-safe palettes for scientific schematics.",
+  "units": {
+    "px_per_mm_96dpi": 3.7795275591,
+    "px_per_pt_96dpi": 1.3333333333,
+    "pt_per_mm": 2.8346456693
+  },
+  "presets": {
+    "nature": {
+      "label": "Nature Portfolio",
+      "columns_mm": {
+        "single": 89.0,
+        "one_half": 120.0,
+        "double": 183.0
+      },
+      "default_column": "double",
+      "max_height_mm": 247.0,
+      "typography_pt": {
+        "min": 5.0,
+        "max": 12.0,
+        "title": 9.5,
+        "container_header": 8.0,
+        "node_title": 7.5,
+        "node_subtitle": 6.5,
+        "edge_label": 6.5,
+        "legend": 6.5,
+        "footnote": 6.0
+      },
+      "stroke_pt": {
+        "min": 0.5,
+        "default": 1.0,
+        "container": 1.1,
+        "emphasis": 1.6
+      },
+      "dpi": {
+        "preview": 200,
+        "raster": 300,
+        "lineart": 600
+      },
+      "preferred_formats": ["svg", "pdf", "eps", "png", "tiff"],
+      "preferred_fonts_latin": ["Helvetica", "Arial", "Liberation Sans", "DejaVu Sans"],
+      "preferred_fonts_cjk": ["Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Microsoft YaHei", "PingFang SC"]
+    },
+    "science": {
+      "label": "Science / AAAS",
+      "columns_mm": {
+        "single": 55.0,
+        "one_half": 120.0,
+        "double": 175.0
+      },
+      "default_column": "double",
+      "max_height_mm": 233.0,
+      "typography_pt": {
+        "min": 6.0,
+        "max": 12.0,
+        "title": 9.5,
+        "container_header": 8.0,
+        "node_title": 7.5,
+        "node_subtitle": 6.5,
+        "edge_label": 6.5,
+        "legend": 6.5,
+        "footnote": 6.0
+      },
+      "stroke_pt": {
+        "min": 0.5,
+        "default": 1.0,
+        "container": 1.1,
+        "emphasis": 1.5
+      },
+      "dpi": {
+        "preview": 200,
+        "raster": 300,
+        "lineart": 600
+      },
+      "preferred_formats": ["svg", "pdf", "eps", "png", "tiff"],
+      "preferred_fonts_latin": ["Helvetica", "Arial", "Liberation Sans", "DejaVu Sans"],
+      "preferred_fonts_cjk": ["Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Microsoft YaHei", "PingFang SC"]
+    },
+    "cell": {
+      "label": "Cell Press",
+      "columns_mm": {
+        "single": 85.0,
+        "one_half": 114.0,
+        "double": 174.0
+      },
+      "default_column": "double",
+      "max_height_mm": 234.0,
+      "typography_pt": {
+        "min": 6.0,
+        "max": 12.0,
+        "title": 9.5,
+        "container_header": 8.0,
+        "node_title": 7.5,
+        "node_subtitle": 6.5,
+        "edge_label": 6.5,
+        "legend": 6.5,
+        "footnote": 6.0
+      },
+      "stroke_pt": {
+        "min": 0.5,
+        "default": 1.0,
+        "container": 1.1,
+        "emphasis": 1.6
+      },
+      "dpi": {
+        "preview": 200,
+        "raster": 300,
+        "lineart": 600
+      },
+      "preferred_formats": ["svg", "pdf", "eps", "png", "tiff"],
+      "preferred_fonts_latin": ["Arial", "Helvetica", "Liberation Sans", "DejaVu Sans"],
+      "preferred_fonts_cjk": ["Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Microsoft YaHei", "PingFang SC"]
+    },
+    "ieee": {
+      "label": "IEEE Transactions",
+      "columns_mm": {
+        "single": 88.9,
+        "one_half": 135.0,
+        "double": 181.6
+      },
+      "default_column": "double",
+      "max_height_mm": 240.0,
+      "typography_pt": {
+        "min": 7.0,
+        "max": 12.0,
+        "title": 10.0,
+        "container_header": 8.5,
+        "node_title": 8.0,
+        "node_subtitle": 7.0,
+        "edge_label": 7.0,
+        "legend": 7.0,
+        "footnote": 7.0
+      },
+      "stroke_pt": {
+        "min": 0.5,
+        "default": 1.0,
+        "container": 1.1,
+        "emphasis": 1.5
+      },
+      "dpi": {
+        "preview": 200,
+        "raster": 300,
+        "lineart": 600
+      },
+      "preferred_formats": ["svg", "eps", "pdf", "png", "tiff"],
+      "preferred_fonts_latin": ["Liberation Sans", "DejaVu Sans", "Arial", "Helvetica"],
+      "preferred_fonts_cjk": ["Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Microsoft YaHei", "SimHei"]
+    },
+    "academic_cjk": {
+      "label": "Chinese / Bilingual Academic Publication",
+      "columns_mm": {
+        "single": 85.0,
+        "one_half": 130.0,
+        "double": 170.0
+      },
+      "default_column": "double",
+      "max_height_mm": 240.0,
+      "typography_pt": {
+        "min": 6.5,
+        "max": 13.0,
+        "title": 10.5,
+        "container_header": 8.5,
+        "node_title": 8.0,
+        "node_subtitle": 7.0,
+        "edge_label": 7.0,
+        "legend": 7.0,
+        "footnote": 6.5
+      },
+      "stroke_pt": {
+        "min": 0.5,
+        "default": 1.0,
+        "container": 1.15,
+        "emphasis": 1.6
+      },
+      "dpi": {
+        "preview": 200,
+        "raster": 300,
+        "lineart": 600
+      },
+      "preferred_formats": ["svg", "pdf", "png", "eps", "tiff"],
+      "preferred_fonts_latin": ["Liberation Sans", "DejaVu Sans", "Arial", "Helvetica"],
+      "preferred_fonts_cjk": ["Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei", "Microsoft YaHei", "PingFang SC", "SimHei"]
+    }
+  },
+  "palettes": {
+    "okabe_ito_soft": {
+      "description": "Colorblind-safe Okabe-Ito accents paired with light high-legibility fills for scientific nodes and containers.",
+      "tokens": [
+        { "name": "blue", "fill": "#E8F1FA", "stroke": "#0072B2", "text": "#0B2545", "badge": "#0072B2" },
+        { "name": "bluish_green", "fill": "#E6F5F0", "stroke": "#009E73", "text": "#0B3B2E", "badge": "#009E73" },
+        { "name": "orange", "fill": "#FDF0E1", "stroke": "#D55E00", "text": "#4A2100", "badge": "#D55E00" },
+        { "name": "sky_blue", "fill": "#EAF6FC", "stroke": "#3399CC", "text": "#10354A", "badge": "#3399CC" },
+        { "name": "reddish_purple", "fill": "#F8EAF2", "stroke": "#AA3377", "text": "#471232", "badge": "#AA3377" },
+        { "name": "amber", "fill": "#FCF6DF", "stroke": "#C68A00", "text": "#473100", "badge": "#C68A00" },
+        { "name": "slate", "fill": "#F1F4F8", "stroke": "#52606D", "text": "#1F2933", "badge": "#52606D" }
+      ]
+    },
+    "tol_muted": {
+      "description": "Paul Tol muted qualitative scientific palette with tinted backgrounds.",
+      "tokens": [
+        { "name": "indigo", "fill": "#EAEAF6", "stroke": "#332288", "text": "#1C144A", "badge": "#332288" },
+        { "name": "teal", "fill": "#E7F5F2", "stroke": "#44AA99", "text": "#123D36", "badge": "#44AA99" },
+        { "name": "sand", "fill": "#FAF5E4", "stroke": "#B8A252", "text": "#423916", "badge": "#B8A252" },
+        { "name": "rose", "fill": "#F8E8EB", "stroke": "#CC6677", "text": "#4D1B24", "badge": "#CC6677" },
+        { "name": "cyan", "fill": "#ECF7FC", "stroke": "#55AACC", "text": "#133C4D", "badge": "#55AACC" },
+        { "name": "olive", "fill": "#F3F4E4", "stroke": "#888822", "text": "#36360B", "badge": "#888822" },
+        { "name": "wine", "fill": "#F4E6EE", "stroke": "#882255", "text": "#400D26", "badge": "#882255" }
+      ]
+    }
+  },
+  "relation_styles": {
+    "causality": {
+      "label_zh": "因果驱动",
+      "label_en": "Causality",
+      "stroke": "#1F2937",
+      "stroke_width": 1.6,
+      "dasharray": "",
+      "marker_end": "arrow-solid",
+      "marker_start": ""
+    },
+    "activation": {
+      "label_zh": "促进 / 激活",
+      "label_en": "Activation",
+      "stroke": "#0072B2",
+      "stroke_width": 1.7,
+      "dasharray": "",
+      "marker_end": "arrow-activation",
+      "marker_start": ""
+    },
+    "inhibition": {
+      "label_zh": "抑制 / 阻断",
+      "label_en": "Inhibition",
+      "stroke": "#D55E00",
+      "stroke_width": 1.7,
+      "dasharray": "",
+      "marker_end": "tbar-inhibition",
+      "marker_start": ""
+    },
+    "temporal": {
+      "label_zh": "时序 / 流程",
+      "label_en": "Temporal Step",
+      "stroke": "#009E73",
+      "stroke_width": 1.6,
+      "dasharray": "6,3",
+      "marker_end": "arrow-temporal",
+      "marker_start": ""
+    },
+    "bidirectional": {
+      "label_zh": "双向耦合 / 可逆",
+      "label_en": "Bidirectional",
+      "stroke": "#AA3377",
+      "stroke_width": 1.6,
+      "dasharray": "",
+      "marker_end": "arrow-bidirectional",
+      "marker_start": "arrow-bidirectional-start"
+    },
+    "parallel": {
+      "label_zh": "并列协同",
+      "label_en": "Parallel / Co-occurring",
+      "stroke": "#52606D",
+      "stroke_width": 1.3,
+      "dasharray": "2,3",
+      "marker_end": "",
+      "marker_start": ""
+    },
+    "containment": {
+      "label_zh": "层级包含",
+      "label_en": "Containment",
+      "stroke": "#64748B",
+      "stroke_width": 1.2,
+      "dasharray": "4,3",
+      "marker_end": "diamond-open",
+      "marker_start": ""
+    },
+    "uncertain": {
+      "label_zh": "待验证 / 不确定",
+      "label_en": "Uncertain / Putative",
+      "stroke": "#6B7280",
+      "stroke_width": 1.4,
+      "dasharray": "4,4",
+      "marker_end": "arrow-uncertain",
+      "marker_start": "",
+      "badge": "?"
+    }
+  }
+}

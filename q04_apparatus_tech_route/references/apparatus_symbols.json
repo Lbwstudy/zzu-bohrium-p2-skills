@@ -1,0 +1,454 @@
+{
+  "schema_version": "1.0",
+  "description": "Vector scientific apparatus stencil catalog, port definitions, colorblind-safe & grayscale-distinguishable stream styles, and export presets for apparatus-tech-route-skill.",
+  "palette": {
+    "canvas_bg": "#FFFFFF",
+    "panel_bg": "#F8FAFC",
+    "panel_border": "#CBD5E1",
+    "ink_primary": "#1E293B",
+    "ink_secondary": "#475569",
+    "ink_muted": "#64748B",
+    "unit_fill_default": "#FFFFFF",
+    "unit_stroke_default": "#1E293B",
+    "badge_bg": "#1B365D",
+    "badge_fg": "#FFFFFF",
+    "tag_bg": "#E2E8F0",
+    "tag_fg": "#0F172A",
+    "inset_fill": "#FFFBEB",
+    "inset_stroke": "#B45309",
+    "phase_palettes": [
+      { "fill": "#EFF6FF", "header": "#1D4ED8", "border": "#93C5FD", "text": "#1E3A8A" },
+      { "fill": "#ECFDF5", "header": "#047857", "border": "#6EE7B7", "text": "#064E3B" },
+      { "fill": "#FFF7ED", "header": "#C2410C", "border": "#FDBA74", "text": "#7C2D12" },
+      { "fill": "#F5F3FF", "header": "#6D28D9", "border": "#C4B5FD", "text": "#4C1D95" },
+      { "fill": "#F0F9FF", "header": "#0369A1", "border": "#7DD3FC", "text": "#0C4A6E" }
+    ]
+  },
+  "default_font_stack": [
+    "Noto Sans CJK SC",
+    "Source Han Sans SC",
+    "WenQuanYi Micro Hei",
+    "Microsoft YaHei",
+    "PingFang SC",
+    "DejaVu Sans",
+    "Arial",
+    "sans-serif"
+  ],
+  "stream_types": {
+    "material": {
+      "label_zh": "物料 / 样品流",
+      "label_en": "Material / Sample Flow",
+      "stroke": "#0072B2",
+      "stroke_width": 2.4,
+      "stroke_dasharray": "",
+      "marker": "arrow-material",
+      "is_material_conserved": true,
+      "legend_order": 1
+    },
+    "energy": {
+      "label_zh": "能量 / 加热冷却流",
+      "label_en": "Energy / Thermal Flow",
+      "stroke": "#D55E00",
+      "stroke_width": 2.2,
+      "stroke_dasharray": "9,4",
+      "marker": "arrow-energy",
+      "is_material_conserved": false,
+      "legend_order": 2
+    },
+    "information": {
+      "label_zh": "信号 / 控制信息流",
+      "label_en": "Signal / Control Info",
+      "stroke": "#7A3E9D",
+      "stroke_width": 1.9,
+      "stroke_dasharray": "2.5,3.5",
+      "marker": "arrow-information",
+      "is_material_conserved": false,
+      "legend_order": 3
+    },
+    "recycle": {
+      "label_zh": "回流 / 循环反馈流",
+      "label_en": "Recycle / Feedback Loop",
+      "stroke": "#009E73",
+      "stroke_width": 2.2,
+      "stroke_dasharray": "6,3",
+      "marker": "arrow-recycle",
+      "is_material_conserved": true,
+      "legend_order": 4
+    },
+    "waste": {
+      "label_zh": "废气 / 废液出口",
+      "label_en": "Waste / Exhaust Outlet",
+      "stroke": "#5C6773",
+      "stroke_width": 1.9,
+      "stroke_dasharray": "8,3,2,3",
+      "marker": "arrow-waste",
+      "is_material_conserved": true,
+      "legend_order": 5
+    },
+    "dependency": {
+      "label_zh": "阶段推进 / 依赖关系",
+      "label_en": "Stage / Process Dependency",
+      "stroke": "#1B365D",
+      "stroke_width": 2.5,
+      "stroke_dasharray": "",
+      "marker": "arrow-dependency",
+      "is_material_conserved": false,
+      "legend_order": 6
+    },
+    "uncertain": {
+      "label_zh": "未明示连接（待核实）",
+      "label_en": "Unstated Interface (Uncertain)",
+      "stroke": "#8C8C8C",
+      "stroke_width": 1.8,
+      "stroke_dasharray": "4,4",
+      "marker": "arrow-uncertain",
+      "badge": "?",
+      "is_material_conserved": false,
+      "legend_order": 7
+    }
+  },
+  "unit_types": {
+    "reactor": {
+      "category": "apparatus",
+      "label_zh": "反应器",
+      "label_en": "Reactor",
+      "default_w": 144,
+      "default_h": 118,
+      "fill": "#F0F9FF",
+      "stroke": "#0369A1",
+      "requires_material_balance": true,
+      "ports": {
+        "inlet": { "side": "left", "offset": 0.5 },
+        "left": { "side": "left", "offset": 0.5 },
+        "inlet_lower": { "side": "left", "offset": 0.72 },
+        "outlet": { "side": "right", "offset": 0.5 },
+        "right": { "side": "right", "offset": 0.5 },
+        "exhaust": { "side": "top", "offset": 0.35 },
+        "top": { "side": "top", "offset": 0.5 },
+        "sensor": { "side": "top", "offset": 0.72 },
+        "drain": { "side": "bottom", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 },
+        "heat_in": { "side": "bottom", "offset": 0.3 }
+      }
+    },
+    "pump": {
+      "category": "apparatus",
+      "label_zh": "泵 / 输送单元",
+      "label_en": "Pump",
+      "default_w": 116,
+      "default_h": 88,
+      "fill": "#EFF6FF",
+      "stroke": "#1D4ED8",
+      "requires_material_balance": true,
+      "ports": {
+        "inlet": { "side": "left", "offset": 0.45 },
+        "left": { "side": "left", "offset": 0.45 },
+        "outlet": { "side": "right", "offset": 0.45 },
+        "right": { "side": "right", "offset": 0.45 },
+        "control": { "side": "top", "offset": 0.5 },
+        "top": { "side": "top", "offset": 0.5 },
+        "power": { "side": "bottom", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 }
+      }
+    },
+    "valve": {
+      "category": "apparatus",
+      "label_zh": "阀门",
+      "label_en": "Valve",
+      "default_w": 106,
+      "default_h": 82,
+      "fill": "#F8FAFC",
+      "stroke": "#334155",
+      "requires_material_balance": true,
+      "ports": {
+        "inlet": { "side": "left", "offset": 0.48 },
+        "left": { "side": "left", "offset": 0.48 },
+        "outlet": { "side": "right", "offset": 0.48 },
+        "right": { "side": "right", "offset": 0.48 },
+        "control": { "side": "top", "offset": 0.5 },
+        "top": { "side": "top", "offset": 0.5 },
+        "bypass": { "side": "bottom", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 }
+      }
+    },
+    "heater": {
+      "category": "apparatus",
+      "label_zh": "加热器 / 预热器",
+      "label_en": "Heater / Furnace",
+      "default_w": 124,
+      "default_h": 88,
+      "fill": "#FFF7ED",
+      "stroke": "#C2410C",
+      "requires_material_balance": true,
+      "ports": {
+        "inlet": { "side": "left", "offset": 0.48 },
+        "left": { "side": "left", "offset": 0.48 },
+        "outlet": { "side": "right", "offset": 0.48 },
+        "right": { "side": "right", "offset": 0.48 },
+        "control": { "side": "top", "offset": 0.5 },
+        "top": { "side": "top", "offset": 0.5 },
+        "power": { "side": "bottom", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 }
+      }
+    },
+    "cooler": {
+      "category": "apparatus",
+      "label_zh": "冷凝器 / 冷却单元",
+      "label_en": "Cooler / Condenser",
+      "default_w": 128,
+      "default_h": 92,
+      "fill": "#ECFEFF",
+      "stroke": "#0E7490",
+      "requires_material_balance": true,
+      "ports": {
+        "inlet": { "side": "left", "offset": 0.48 },
+        "left": { "side": "left", "offset": 0.48 },
+        "outlet": { "side": "right", "offset": 0.48 },
+        "right": { "side": "right", "offset": 0.48 },
+        "exhaust": { "side": "top", "offset": 0.5 },
+        "coolant_out": { "side": "top", "offset": 0.5 },
+        "top": { "side": "top", "offset": 0.5 },
+        "coolant_in": { "side": "bottom", "offset": 0.5 },
+        "drain": { "side": "bottom", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 }
+      }
+    },
+    "sensor": {
+      "category": "instrument",
+      "label_zh": "传感器 / 仪表",
+      "label_en": "Sensor / Transducer",
+      "default_w": 112,
+      "default_h": 76,
+      "fill": "#FAF5FF",
+      "stroke": "#7A3E9D",
+      "requires_material_balance": false,
+      "ports": {
+        "probe": { "side": "bottom", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 },
+        "signal": { "side": "top", "offset": 0.5 },
+        "top": { "side": "top", "offset": 0.5 },
+        "left": { "side": "left", "offset": 0.5 },
+        "inlet": { "side": "left", "offset": 0.5 },
+        "right": { "side": "right", "offset": 0.5 },
+        "outlet": { "side": "right", "offset": 0.5 }
+      }
+    },
+    "filter": {
+      "category": "apparatus",
+      "label_zh": "过滤器 / 分离器",
+      "label_en": "Filter / Separator",
+      "default_w": 124,
+      "default_h": 92,
+      "fill": "#F0FDF4",
+      "stroke": "#15803D",
+      "requires_material_balance": true,
+      "ports": {
+        "inlet": { "side": "left", "offset": 0.48 },
+        "left": { "side": "left", "offset": 0.48 },
+        "outlet": { "side": "right", "offset": 0.48 },
+        "right": { "side": "right", "offset": 0.48 },
+        "top": { "side": "top", "offset": 0.5 },
+        "retentate": { "side": "bottom", "offset": 0.5 },
+        "waste": { "side": "bottom", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 }
+      }
+    },
+    "tank": {
+      "category": "apparatus",
+      "label_zh": "储罐 / 料槽",
+      "label_en": "Storage Tank",
+      "default_w": 122,
+      "default_h": 96,
+      "fill": "#F8FAFC",
+      "stroke": "#0F4C81",
+      "requires_material_balance": true,
+      "ports": {
+        "inlet": { "side": "left", "offset": 0.48 },
+        "left": { "side": "left", "offset": 0.48 },
+        "outlet": { "side": "right", "offset": 0.48 },
+        "right": { "side": "right", "offset": 0.48 },
+        "vent": { "side": "top", "offset": 0.5 },
+        "top": { "side": "top", "offset": 0.5 },
+        "drain": { "side": "bottom", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 }
+      }
+    },
+    "detector": {
+      "category": "instrument",
+      "label_zh": "检测器 / 在线分析仪",
+      "label_en": "Detector / Analyzer",
+      "default_w": 134,
+      "default_h": 88,
+      "fill": "#FDF4FF",
+      "stroke": "#86198F",
+      "requires_material_balance": false,
+      "ports": {
+        "inlet": { "side": "left", "offset": 0.5 },
+        "left": { "side": "left", "offset": 0.5 },
+        "outlet": { "side": "right", "offset": 0.5 },
+        "right": { "side": "right", "offset": 0.5 },
+        "signal": { "side": "top", "offset": 0.5 },
+        "top": { "side": "top", "offset": 0.5 },
+        "power": { "side": "bottom", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 }
+      }
+    },
+    "controller": {
+      "category": "control",
+      "label_zh": "控制器 / PLC / DAQ",
+      "label_en": "Controller / PLC",
+      "default_w": 146,
+      "default_h": 82,
+      "fill": "#F5F3FF",
+      "stroke": "#5B21B6",
+      "requires_material_balance": false,
+      "ports": {
+        "signal_in": { "side": "left", "offset": 0.5 },
+        "left": { "side": "left", "offset": 0.5 },
+        "inlet": { "side": "left", "offset": 0.5 },
+        "control_out": { "side": "right", "offset": 0.5 },
+        "right": { "side": "right", "offset": 0.5 },
+        "outlet": { "side": "right", "offset": 0.5 },
+        "top": { "side": "top", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 },
+        "bottom_left": { "side": "bottom", "offset": 0.28 },
+        "bottom_right": { "side": "bottom", "offset": 0.72 }
+      }
+    },
+    "stage": {
+      "category": "apparatus",
+      "label_zh": "样品台 / 位移台",
+      "label_en": "Sample / Motion Stage",
+      "default_w": 134,
+      "default_h": 84,
+      "fill": "#F1F5F9",
+      "stroke": "#334155",
+      "requires_material_balance": false,
+      "ports": {
+        "inlet": { "side": "left", "offset": 0.5 },
+        "left": { "side": "left", "offset": 0.5 },
+        "outlet": { "side": "right", "offset": 0.5 },
+        "right": { "side": "right", "offset": 0.5 },
+        "top": { "side": "top", "offset": 0.5 },
+        "control": { "side": "bottom", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 }
+      }
+    },
+    "manifold": {
+      "category": "apparatus",
+      "label_zh": "分流/合流歧管",
+      "label_en": "Split/Merge Manifold",
+      "default_w": 112,
+      "default_h": 76,
+      "fill": "#E0F2FE",
+      "stroke": "#0369A1",
+      "requires_material_balance": true,
+      "ports": {
+        "inlet": { "side": "left", "offset": 0.5 },
+        "left": { "side": "left", "offset": 0.5 },
+        "outlet": { "side": "right", "offset": 0.5 },
+        "right": { "side": "right", "offset": 0.5 },
+        "branch_top": { "side": "top", "offset": 0.5 },
+        "top": { "side": "top", "offset": 0.5 },
+        "branch_bottom": { "side": "bottom", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 }
+      }
+    },
+    "inset_zoom": {
+      "category": "callout",
+      "label_zh": "局部放大视图",
+      "label_en": "Zoom-in Inset",
+      "default_w": 180,
+      "default_h": 112,
+      "fill": "#FFFBEB",
+      "stroke": "#B45309",
+      "requires_material_balance": false,
+      "ports": {
+        "left": { "side": "left", "offset": 0.5 },
+        "right": { "side": "right", "offset": 0.5 },
+        "top": { "side": "top", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 }
+      }
+    },
+    "step_box": {
+      "category": "process",
+      "label_zh": "工艺/研究步骤",
+      "label_en": "Process Step",
+      "default_w": 210,
+      "default_h": 84,
+      "fill": "#FFFFFF",
+      "stroke": "#1B365D",
+      "requires_material_balance": false,
+      "ports": {
+        "inlet": { "side": "left", "offset": 0.5 },
+        "left": { "side": "left", "offset": 0.5 },
+        "outlet": { "side": "right", "offset": 0.5 },
+        "right": { "side": "right", "offset": 0.5 },
+        "top": { "side": "top", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 }
+      }
+    },
+    "decision": {
+      "category": "process",
+      "label_zh": "判断/分支节点",
+      "label_en": "Decision Gate",
+      "default_w": 146,
+      "default_h": 90,
+      "fill": "#FEFCE8",
+      "stroke": "#A16207",
+      "requires_material_balance": false,
+      "ports": {
+        "inlet": { "side": "left", "offset": 0.5 },
+        "left": { "side": "left", "offset": 0.5 },
+        "yes": { "side": "right", "offset": 0.5 },
+        "outlet": { "side": "right", "offset": 0.5 },
+        "right": { "side": "right", "offset": 0.5 },
+        "no": { "side": "bottom", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 },
+        "top": { "side": "top", "offset": 0.5 }
+      }
+    },
+    "milestone": {
+      "category": "roadmap",
+      "label_zh": "里程碑交付物",
+      "label_en": "Milestone Deliverable",
+      "default_w": 210,
+      "default_h": 72,
+      "fill": "#ECFDF5",
+      "stroke": "#047857",
+      "requires_material_balance": false,
+      "ports": {
+        "inlet": { "side": "left", "offset": 0.5 },
+        "left": { "side": "left", "offset": 0.5 },
+        "outlet": { "side": "right", "offset": 0.5 },
+        "right": { "side": "right", "offset": 0.5 },
+        "top": { "side": "top", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 }
+      }
+    },
+    "terminal": {
+      "category": "terminal",
+      "label_zh": "起点/终点/进出料端",
+      "label_en": "Terminal (Start/End/Feed/Waste)",
+      "default_w": 116,
+      "default_h": 54,
+      "fill": "#F1F5F9",
+      "stroke": "#334155",
+      "requires_material_balance": false,
+      "ports": {
+        "inlet": { "side": "left", "offset": 0.5 },
+        "left": { "side": "left", "offset": 0.5 },
+        "outlet": { "side": "right", "offset": 0.5 },
+        "right": { "side": "right", "offset": 0.5 },
+        "top": { "side": "top", "offset": 0.5 },
+        "bottom": { "side": "bottom", "offset": 0.5 }
+      }
+    }
+  },
+  "export_presets": {
+    "journal_single_col": { "width_mm": 85, "min_dpi": 300, "desc": "Single-column journal figure (~85 mm)" },
+    "journal_1_5_col": { "width_mm": 120, "min_dpi": 300, "desc": "1.5-column journal figure (~120 mm)" },
+    "journal_double_col": { "width_mm": 175, "min_dpi": 300, "desc": "Full-width double-column figure (~175 mm)" },
+    "slide_widescreen": { "width_mm": 338.67, "min_dpi": 150, "desc": "16:9 presentation slide (1280x720 px @ 96dpi)" }
+  }
+}

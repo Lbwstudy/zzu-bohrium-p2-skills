@@ -1,0 +1,134 @@
+{
+  "_example_notice": "[EXAMPLE ONLY] Synthetic 5-minute defense/review talk plan demonstrating audience pacing, evidence-strength tagging, anti-overclaim discipline, Main vs Backup split, and 4-category Q&A prep.",
+  "title": "High-Rate Aqueous Zinc-Ion Cathode Stability [EXAMPLE ONLY]",
+  "report_goal": "Convince review committee that V2O5-polyaniline interlayer improves 1,000-cycle retention without hiding high-temperature self-discharge limits.",
+  "audience_type": "grant_or_paper_review",
+  "language": "en",
+  "duration_minutes": 5.0,
+  "max_main_slides": 5,
+  "main_slides": [
+    {
+      "role": "title",
+      "title": "Stabilizing Aqueous Zn-Ion Cathodes via Conductive Interlayers",
+      "subtitle": "5-Minute Expert Review Briefing [EXAMPLE ONLY]",
+      "time_sec": 30,
+      "speaker_notes": "Good afternoon panel members. In the next five minutes I will show why vanadium dissolution caps aqueous zinc-ion battery lifespan, how our conductive interlayer addresses it, and where our current thermal limits remain."
+    },
+    {
+      "role": "problem",
+      "title": "Vanadium Dissolution Cuts Bare V2O5 Capacity by 58% Within 300 Cycles",
+      "claim": "Cathode dissolution in mild acidic electrolyte is the dominant failure mode at 1 A/g.",
+      "evidence_strength": "strong",
+      "time_sec": 60,
+      "bullets": [
+        "ICP-OES detects 14.2 mg/L dissolved V in bare-cell electrolyte after 300 cycles",
+        "Capacity drops from 342 to 144 mAh/g at 1 A/g (n = 5 coin cells)",
+        "Goal: block V leaching while preserving rapid Zn2+ interfacial diffusion"
+      ],
+      "source_refs": [{ "file": "example_zn_paper.pdf", "locator": "p.2 Fig. 1b & Table 1" }],
+      "speaker_notes": "Transition: Starting with the primary bottleneck reviewers care about. Emphasis: Note that ICP-OES directly quantifies vanadium leaching across five independent coin cells rather than relying solely on voltage decay curves."
+    },
+    {
+      "role": "method",
+      "title": "Ultrathin Polyaniline Interlayer Anchors Vanadate Without Blocking Zn2+",
+      "claim": "A 12 nm electropolymerized PANI shell suppresses leaching via N-V coordination.",
+      "evidence_strength": "moderate",
+      "time_sec": 70,
+      "bullets": [
+        "12 ± 2 nm conformal PANI coating confirmed by TEM (Fig. 2c)",
+        "XPS N 1s shift (+0.6 eV) indicates interfacial N-V electronic interaction",
+        "Charge-transfer impedance drops from 98 Ohm to 41 Ohm at 25 °C"
+      ],
+      "source_refs": [{ "file": "example_zn_paper.pdf", "locator": "p.4 Fig. 2c-e" }],
+      "speaker_notes": "Transition: Having established dissolution as the failure driver, here is our structural intervention. Emphasis: XPS and EIS support N-V coordination and lower resistance at room temperature, though direct operando spectroscopy is planned next."
+    },
+    {
+      "role": "result",
+      "title": "Coated Cathode Retains 88.4% Capacity Over 1,000 Cycles at 2 A/g",
+      "claim": "PANI-V2O5 achieves 88.4% retention over 1,000 cycles, outperforming bare and carbon-coated controls.",
+      "evidence_strength": "strong",
+      "time_sec": 80,
+      "bullets": [
+        "PANI-V2O5: 88.4 ± 1.8% retention at 2 A/g (n = 5, Fig. 3a)",
+        "Carbon-coated control: 64.5% retention; bare V2O5: 38.1% under same protocol",
+        "Dissolved V in electrolyte falls 76% (to 3.4 mg/L) by ICP-OES (Table 2)"
+      ],
+      "source_refs": [{ "file": "example_zn_paper.pdf", "locator": "p.6 Fig. 3a & Table 2" }],
+      "speaker_notes": "Transition: Turning to controlled electrochemical performance. Emphasis: We benchmarked against both bare V2O5 and an equal-thickness carbon control so reviewers can isolate chemical anchoring from simple physical shielding."
+    },
+    {
+      "role": "limitation",
+      "title": "Boundaries & Next Steps: Validated at 25 °C Coin Cells; 55 °C Needs Testing",
+      "claim": "Room-temperature cycling gain is robust, while elevated-temperature self-discharge remains exploratory.",
+      "evidence_strength": "limited",
+      "time_sec": 60,
+      "bullets": [
+        "Current data use 2 mg/cm2 coin cells at 25 °C; pouch-cell validation pending",
+        "Preliminary 55 °C storage suggests faster self-discharge (n = 2, exploratory)",
+        "Next step: high-loading (8 mg/cm2) tests and cross-linked binder screening"
+      ],
+      "source_refs": [{ "file": "example_zn_paper.pdf", "locator": "p.8 Sec. 4.2 Limitations" }],
+      "speaker_notes": "Transition: Closing with transparent scope limits before Q&A. Emphasis: We explicitly classify elevated-temperature stability as limited/exploratory with n=2 preliminary cells rather than extrapolating room-temperature retention. Happy to take questions."
+    }
+  ],
+  "backup_slides": [
+    {
+      "id": "B1",
+      "role": "backup",
+      "title": "Backup: Equal-Thickness Carbon Control vs PANI Synthesis Protocol",
+      "claim": "Control coating matches 12 nm thickness and 2 mg/cm2 active mass loading.",
+      "evidence_strength": "strong",
+      "bullets": [
+        "Active mass loading held at 2.0 ± 0.1 mg/cm2 across all 3 cohorts",
+        "Carbon-coated control matched to 12 ± 3 nm via glucose hydrothermal carbonization",
+        "Electrolyte volume standardized at 80 uL 2 M ZnSO4 per CR2032 cell"
+      ],
+      "source_refs": [{ "file": "example_zn_paper.pdf", "locator": "SI Sec. S1.2" }],
+      "speaker_notes": "Jump here if reviewers question whether electrolyte volume or coating thickness favored PANI-V2O5."
+    },
+    {
+      "id": "B2",
+      "role": "backup",
+      "title": "Backup: Preliminary 55 °C Self-Discharge & Operando Characterization Plan",
+      "claim": "48-hour open-circuit rest at 55 °C shows 11% capacity drop (n = 2, exploratory).",
+      "evidence_strength": "exploratory",
+      "bullets": [
+        "25 °C 48 h rest retains 97.2% capacity (n = 3)",
+        "55 °C 48 h rest drops to 89.0% (n = 2, insufficient for statistical claim)",
+        "Planned operando Raman cell will directly monitor V-O / N-V bond evolution"
+      ],
+      "source_refs": [{ "file": "example_zn_paper.pdf", "locator": "SI Fig. S5 & Sec. 4.2" }],
+      "speaker_notes": "Jump here if questioned on thermal stability or direct mechanism proof."
+    }
+  ],
+  "qa_bank": [
+    {
+      "category": "mechanism",
+      "question": "How do you distinguish chemical N-V coordination from simple physical pore blocking?",
+      "answer_points": "XPS N 1s +0.6 eV shift plus lower Rct (41 vs 98 Ohm) and outperformance over an equal-thickness 12 nm carbon control support chemical anchoring; operando Raman is planned for direct confirmation.",
+      "backup_slide_id": "B2",
+      "source_ref": "example_zn_paper.pdf p.4 Fig. 2d & SI Fig. S5"
+    },
+    {
+      "category": "data_statistics",
+      "question": "Are the 88.4% retention numbers from a single hero cell or replicated?",
+      "answer_points": "Mean ± SD across n = 5 independent CR2032 cells is 88.4 ± 1.8% at 2 A/g; ICP-OES dissolution drops 76% across matched samples.",
+      "backup_slide_id": "B1",
+      "source_ref": "example_zn_paper.pdf p.6 Table 2"
+    },
+    {
+      "category": "controls_baselines",
+      "question": "Were mass loading and electrolyte volume strictly matched across controls?",
+      "answer_points": "Yes: 2.0 ± 0.1 mg/cm2 loading, 12 nm matched carbon control, and fixed 80 uL 2 M ZnSO4 electrolyte in every cell (see Backup B1).",
+      "backup_slide_id": "B1",
+      "source_ref": "example_zn_paper.pdf SI Sec. S1.2"
+    },
+    {
+      "category": "limitations_scope",
+      "question": "Does this stability hold at practical 8 mg/cm2 loading or 55 °C operation?",
+      "answer_points": "Not yet validated: current data are 2 mg/cm2 at 25 °C, and preliminary n = 2 tests at 55 °C show 11% self-discharge over 48 h (Backup B2); high-loading tests are our next milestone.",
+      "backup_slide_id": "B2",
+      "source_ref": "example_zn_paper.pdf p.8 Sec. 4.2 & SI Fig. S5"
+    }
+  ]
+}

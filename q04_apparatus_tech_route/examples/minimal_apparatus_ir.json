@@ -1,0 +1,183 @@
+{
+  "_example_notice": "[EXAMPLE ONLY] Synthetic continuous-flow catalytic membrane reactor apparatus IR for local testing. Not a formal benchmark case.",
+  "mode": "apparatus",
+  "title": "Continuous-Flow Catalytic Membrane Reactor Rig [EXAMPLE ONLY]",
+  "subtitle": "Demonstrates homogeneous pump disambiguation (P-1 vs P-2), material conservation, recycle loop, exhaust outlet, and unstated sensor interface",
+  "provenance_footer": "[EXAMPLE ONLY] Synthetic apparatus P&ID demonstrating port snapping, material balance audit, and explicit uncertainty tagging.",
+  "units": [
+    {
+      "id": "feed_tank",
+      "type": "tank",
+      "tag": "T-1",
+      "label": "Feed Reservoir",
+      "specs": "2.0 L borosilicate, N2 blanket",
+      "col": 0,
+      "row": 0,
+      "source_ref": "methods_example.md:Sec2.1"
+    },
+    {
+      "id": "feed_pump",
+      "type": "pump",
+      "tag": "P-1",
+      "label": "Feed Metering Pump",
+      "specs": "HPLC piston, 1.5 mL/min",
+      "col": 1,
+      "row": 0,
+      "source_ref": "methods_example.md:Sec2.1"
+    },
+    {
+      "id": "preheater",
+      "type": "heater",
+      "tag": "H-1",
+      "label": "Inline Preheater",
+      "specs": "180 °C ± 1 °C PID",
+      "col": 2,
+      "row": 0,
+      "source_ref": "methods_example.md:Sec2.2"
+    },
+    {
+      "id": "main_reactor",
+      "type": "reactor",
+      "tag": "R-1",
+      "label": "Catalytic Membrane Reactor",
+      "specs": "316L SS, 1.2 MPa, 5 g Pd/Al2O3",
+      "col": 3,
+      "row": 0,
+      "source_ref": "methods_example.md:Sec2.2"
+    },
+    {
+      "id": "recycle_pump",
+      "type": "pump",
+      "tag": "P-2",
+      "label": "Retentate Recycle Pump",
+      "specs": "Diaphragm, 0.5 mL/min",
+      "col": 2,
+      "row": 1,
+      "source_ref": "methods_example.md:Sec2.3"
+    },
+    {
+      "id": "product_out",
+      "type": "terminal",
+      "tag": "OUT-1",
+      "label": "Permeate Collector",
+      "specs": "4 °C cold trap + GC",
+      "col": 4,
+      "row": 0,
+      "source_ref": "methods_example.md:Sec2.4"
+    },
+    {
+      "id": "exhaust_vent",
+      "type": "terminal",
+      "tag": "VENT",
+      "label": "Off-Gas Scrubber",
+      "specs": "Alkali trap -> fume hood",
+      "col": 4,
+      "row": 1,
+      "source_ref": "methods_example.md:Sec2.4"
+    },
+    {
+      "id": "plc_ctrl",
+      "type": "controller",
+      "tag": "PLC-1",
+      "label": "PID / DAQ Controller",
+      "specs": "1 Hz T/P logging",
+      "col": 3,
+      "row": 1,
+      "source_ref": "methods_example.md:Sec2.2",
+      "uncertainty_note": "Exact thermocouple immersion depth inside R-1 is not specified in source."
+    }
+  ],
+  "streams": [
+    {
+      "id": "s_t1_p1",
+      "from": "feed_tank",
+      "from_port": "outlet",
+      "to": "feed_pump",
+      "to_port": "inlet",
+      "stream_type": "material",
+      "label": "Substrate feed",
+      "source_ref": "methods_example.md:Sec2.1"
+    },
+    {
+      "id": "s_p1_h1",
+      "from": "feed_pump",
+      "from_port": "outlet",
+      "to": "preheater",
+      "to_port": "inlet",
+      "stream_type": "material",
+      "label": "1.5 mL/min",
+      "source_ref": "methods_example.md:Sec2.1"
+    },
+    {
+      "id": "s_h1_r1",
+      "from": "preheater",
+      "from_port": "outlet",
+      "to": "main_reactor",
+      "to_port": "inlet",
+      "stream_type": "material",
+      "label": "180 °C vapor-liq",
+      "source_ref": "methods_example.md:Sec2.2"
+    },
+    {
+      "id": "s_r1_out",
+      "from": "main_reactor",
+      "from_port": "outlet",
+      "to": "product_out",
+      "to_port": "inlet",
+      "stream_type": "material",
+      "label": "Permeate product",
+      "source_ref": "methods_example.md:Sec2.4"
+    },
+    {
+      "id": "s_r1_vent",
+      "from": "main_reactor",
+      "from_port": "exhaust",
+      "to": "exhaust_vent",
+      "to_port": "inlet",
+      "stream_type": "waste",
+      "label": "Purge / CO off-gas",
+      "source_ref": "methods_example.md:Sec2.4"
+    },
+    {
+      "id": "s_r1_p2",
+      "from": "main_reactor",
+      "from_port": "drain",
+      "to": "recycle_pump",
+      "to_port": "inlet",
+      "stream_type": "recycle",
+      "label": "Unreacted retentate",
+      "source_ref": "methods_example.md:Sec2.3"
+    },
+    {
+      "id": "s_p2_h1",
+      "from": "recycle_pump",
+      "from_port": "outlet",
+      "to": "preheater",
+      "to_port": "bottom",
+      "stream_type": "recycle",
+      "label": "0.5 mL/min recycle",
+      "source_ref": "methods_example.md:Sec2.3"
+    },
+    {
+      "id": "s_plc_h1",
+      "from": "plc_ctrl",
+      "from_port": "left",
+      "to": "preheater",
+      "to_port": "bottom",
+      "stream_type": "information",
+      "label": "PID setpoint",
+      "source_ref": "methods_example.md:Sec2.2"
+    },
+    {
+      "id": "s_r1_plc_unc",
+      "from": "main_reactor",
+      "from_port": "bottom",
+      "to": "plc_ctrl",
+      "to_port": "top",
+      "stream_type": "uncertain",
+      "label": "Inline P-tap?",
+      "uncertainty_note": "Source mentions 1.2 MPa monitoring but omits whether pressure transducer sits on R-1 or downstream manifold.",
+      "source_ref": "methods_example.md:Sec2.2"
+    }
+  ]
+}

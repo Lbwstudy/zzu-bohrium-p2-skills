@@ -1,0 +1,81 @@
+{
+  "_example_notice": "EXAMPLE ONLY - NOT FORMAL TEST DATA. Demonstrates source-preserving SVG editing operations and automatic legend re-synchronization.",
+  "schema_version": "1.0.0",
+  "edit_reason": "Update C2H4 Faradaic efficiency from revised table, highlight Cu-Ag interface stroke, add an explicit membrane electrolyte balance link, and re-sync the legend.",
+  "operations": [
+    {
+      "op": "update_text",
+      "target_id": "node-c2h4_out-badge-text",
+      "new_text": "58.6% FE",
+      "source_ref": "synthetic_selectivity_table_v2.csv:row2"
+    },
+    {
+      "op": "update_attribute",
+      "target_id": "node-c2h4_out",
+      "attributes": {
+        "data-value": "58.6",
+        "data-source-ref": "synthetic_selectivity_table_v2.csv:row2"
+      },
+      "source_ref": "synthetic_selectivity_table_v2.csv:row2"
+    },
+    {
+      "op": "update_style",
+      "target_id": "container-subzone_interface-rect",
+      "styles": {
+        "stroke": "#0072B2",
+        "stroke-width": "1.8"
+      },
+      "source_ref": "revision_request:item2"
+    },
+    {
+      "op": "update_text",
+      "target_id": "node-etoh_out-subtitle",
+      "new_text": "Liquid stream (22.4% FE)",
+      "source_ref": "synthetic_selectivity_table_v2.csv:row3"
+    },
+    {
+      "op": "update_text",
+      "target_id": "node-etoh_out-badge-text",
+      "new_text": "22.4% FE",
+      "source_ref": "synthetic_selectivity_table_v2.csv:row3"
+    },
+    {
+      "op": "add_node",
+      "parent_layer": "layer-nodes",
+      "node": {
+        "id": "koh_recycle",
+        "label": "Electrolyte Loop",
+        "subtitle": "1.0 M KHCO3 recycle",
+        "category": "feedstock",
+        "category_label": "Input / Feedstock",
+        "x": 24,
+        "y": 325,
+        "width": 148,
+        "height": 54,
+        "shape": "pill",
+        "fill": "#EAF6FC",
+        "stroke": "#3399CC",
+        "text_color": "#10354A",
+        "verification": "verified",
+        "source_ref": "revision_request:item3"
+      }
+    },
+    {
+      "op": "add_edge",
+      "parent_layer": "layer-edges",
+      "edge": {
+        "id": "e_koh_ag",
+        "source_node_id": "node-koh_recycle",
+        "target_node_id": "node-ag_site",
+        "relation": "bidirectional",
+        "label": "Ion buffer",
+        "verification": "verified",
+        "source_ref": "revision_request:item3"
+      }
+    },
+    {
+      "op": "sync_legend",
+      "reason": "Reflect newly added bidirectional relation in layer-legend without touching any diagram nodes or edges."
+    }
+  ]
+}

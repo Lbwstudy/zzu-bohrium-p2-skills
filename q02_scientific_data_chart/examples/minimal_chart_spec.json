@@ -1,0 +1,89 @@
+{
+  "_comment": "[EXAMPLE ONLY] Synthetic catalytic kinetics chart specification for local smoke testing and reference usage. Do not confuse with formal benchmark cases.",
+  "figure_id": "example_catalytic_kinetics",
+  "title": "Catalytic Conversion Kinetics Across Treatments [EXAMPLE ONLY]",
+  "style_preset": "Nature",
+  "column_layout": "double",
+  "width_mm": 183,
+  "height_mm": 86,
+  "layout": {
+    "rows": 1,
+    "cols": 2,
+    "wspace": 0.28,
+    "hspace": 0.35
+  },
+  "transparent_bg": false,
+  "dpi": 300,
+  "export_formats": ["svg", "pdf", "png"],
+  "entities": ["Control", "Cat-A", "Cat-B"],
+  "caption": "[EXAMPLE ONLY] Panel a: grouped catalytic conversion at 2, 6, and 12 h (mean ± SD, n = 3 replicates/group; ** p < 0.01, *** p < 0.001 from source column p_value_vs_Ctrl). Panel b: reaction conversion kinetics over 0–12 h (mean ± SEM, n = 3).",
+  "panels": [
+    {
+      "id": "a",
+      "title": "Conversion at Sampling Points",
+      "type": "grouped_bar",
+      "source": "minimal_data.csv",
+      "filter": {
+        "Time_h": [2, 6, 12]
+      },
+      "x": "Time_h",
+      "y": "Conversion_pct",
+      "hue": "Catalyst_Group",
+      "x_order": ["2", "6", "12"],
+      "hue_order": ["Control", "Cat-A", "Cat-B"],
+      "aggregation": "mean",
+      "error": "sd",
+      "error_label": "mean ± SD",
+      "show_n": true,
+      "show_values": false,
+      "x_label": "Reaction Time",
+      "x_unit": "h",
+      "y_label": "Conversion",
+      "y_unit": "%",
+      "y_lim": [0, 112],
+      "y_scale": "linear",
+      "legend_title": "Catalyst",
+      "legend_loc": "upper left",
+      "significance": [
+        {
+          "x_group": "12",
+          "group1": "Control",
+          "group2": "Cat-A",
+          "label": "** p < 0.01",
+          "source_note": "minimal_data.csv p_value_vs_Ctrl=0.003 at Time_h=12"
+        },
+        {
+          "x_group": "12",
+          "group1": "Control",
+          "group2": "Cat-B",
+          "label": "*** p < 0.001",
+          "source_note": "minimal_data.csv p_value_vs_Ctrl=0.0006 at Time_h=12"
+        }
+      ]
+    },
+    {
+      "id": "b",
+      "title": "Conversion Kinetics Profile",
+      "type": "line",
+      "source": "minimal_data.csv",
+      "x": "Time_h",
+      "y": "Conversion_pct",
+      "hue": "Catalyst_Group",
+      "x_order": ["0", "2", "6", "12"],
+      "hue_order": ["Control", "Cat-A", "Cat-B"],
+      "aggregation": "mean",
+      "error": "sem",
+      "error_style": "bar",
+      "error_label": "mean ± SEM",
+      "show_n": true,
+      "x_label": "Reaction Time",
+      "x_unit": "h",
+      "y_label": "Conversion",
+      "y_unit": "%",
+      "y_lim": [0, 105],
+      "y_scale": "linear",
+      "legend_title": "Catalyst",
+      "legend_loc": "upper left"
+    }
+  ]
+}

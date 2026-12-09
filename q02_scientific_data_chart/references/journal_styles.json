@@ -1,0 +1,379 @@
+{
+  "schema_version": "1.0",
+  "description": "Reusable publication-grade journal style presets and perceptually uniform palettes for scientific data charts.",
+  "presets": {
+    "Nature": {
+      "journal": "Nature Portfolio",
+      "column_widths_mm": {
+        "single": 89,
+        "one_and_half": 120,
+        "double": 183
+      },
+      "max_height_mm": 247,
+      "panel_label_style": "lowercase_bold",
+      "fonts": {
+        "latin": ["Arial", "Helvetica", "Liberation Sans", "DejaVu Sans", "sans-serif"],
+        "cjk": ["Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Microsoft YaHei", "SimHei", "DejaVu Sans", "sans-serif"]
+      },
+      "font_sizes_pt": {
+        "figure_title": 8.5,
+        "panel_label": 8.5,
+        "panel_title": 7.5,
+        "axis_label": 7.0,
+        "tick_label": 6.0,
+        "legend_title": 6.5,
+        "legend_text": 6.0,
+        "annotation": 6.0,
+        "significance": 6.5
+      },
+      "line_widths_pt": {
+        "axis_spine": 0.6,
+        "tick": 0.55,
+        "grid": 0.35,
+        "data_line": 1.1,
+        "error_bar": 0.65,
+        "bar_edge": 0.5,
+        "box_edge": 0.65,
+        "significance_bracket": 0.55
+      },
+      "tick_length_pt": 2.5,
+      "palette_name": "Okabe-Ito (Colorblind-Safe)",
+      "palette": [
+        "#0072B2",
+        "#D55E00",
+        "#009E73",
+        "#CC79A7",
+        "#E69F00",
+        "#56B4E9",
+        "#332288",
+        "#4D4D4D"
+      ],
+      "markers": ["o", "s", "^", "D", "v", "P", "X", "*"],
+      "linestyles": ["-", "--", "-.", ":", "-", "--", "-.", ":"],
+      "colors": {
+        "background": "#FFFFFF",
+        "panel_background": "#FFFFFF",
+        "axis": "#1F2933",
+        "text": "#111827",
+        "muted_text": "#4B5563",
+        "grid": "#E5E7EB",
+        "error_bar": "#1F2933"
+      },
+      "despine_top_right": true,
+      "show_y_grid": true,
+      "show_x_grid": false,
+      "export": {
+        "dpi": 300,
+        "line_art_dpi": 600,
+        "color_space": "RGB",
+        "svg_fonttype": "none",
+        "pdf_fonttype": 42,
+        "transparent_bg": false,
+        "preferred_formats": ["svg", "pdf", "png"]
+      }
+    },
+    "Science": {
+      "journal": "Science (AAAS)",
+      "column_widths_mm": {
+        "single": 55,
+        "one_and_half": 120,
+        "double": 175
+      },
+      "max_height_mm": 230,
+      "panel_label_style": "uppercase_bold",
+      "fonts": {
+        "latin": ["Helvetica", "Arial", "Liberation Sans", "DejaVu Sans", "sans-serif"],
+        "cjk": ["Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Microsoft YaHei", "SimHei", "DejaVu Sans", "sans-serif"]
+      },
+      "font_sizes_pt": {
+        "figure_title": 9.0,
+        "panel_label": 9.0,
+        "panel_title": 8.0,
+        "axis_label": 7.5,
+        "tick_label": 6.5,
+        "legend_title": 7.0,
+        "legend_text": 6.5,
+        "annotation": 6.5,
+        "significance": 7.0
+      },
+      "line_widths_pt": {
+        "axis_spine": 0.65,
+        "tick": 0.6,
+        "grid": 0.35,
+        "data_line": 1.2,
+        "error_bar": 0.7,
+        "bar_edge": 0.55,
+        "box_edge": 0.7,
+        "significance_bracket": 0.6
+      },
+      "tick_length_pt": 2.8,
+      "palette_name": "Paul Tol Bright (Colorblind-Safe)",
+      "palette": [
+        "#4477AA",
+        "#EE6677",
+        "#228833",
+        "#CCBB44",
+        "#66CCEE",
+        "#AA3377",
+        "#332288",
+        "#777777"
+      ],
+      "markers": ["o", "^", "s", "D", "v", "P", "X", "*"],
+      "linestyles": ["-", "--", "-.", ":", "-", "--", "-.", ":"],
+      "colors": {
+        "background": "#FFFFFF",
+        "panel_background": "#FFFFFF",
+        "axis": "#1A1A1A",
+        "text": "#111111",
+        "muted_text": "#525252",
+        "grid": "#E5E5E5",
+        "error_bar": "#1A1A1A"
+      },
+      "despine_top_right": true,
+      "show_y_grid": true,
+      "show_x_grid": false,
+      "export": {
+        "dpi": 300,
+        "line_art_dpi": 600,
+        "color_space": "RGB",
+        "svg_fonttype": "none",
+        "pdf_fonttype": 42,
+        "transparent_bg": false,
+        "preferred_formats": ["svg", "pdf", "png"]
+      }
+    },
+    "Cell": {
+      "journal": "Cell Press",
+      "column_widths_mm": {
+        "single": 85,
+        "one_and_half": 114,
+        "double": 174
+      },
+      "max_height_mm": 230,
+      "panel_label_style": "uppercase_bold",
+      "fonts": {
+        "latin": ["Arial", "Helvetica", "Liberation Sans", "DejaVu Sans", "sans-serif"],
+        "cjk": ["Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Microsoft YaHei", "SimHei", "DejaVu Sans", "sans-serif"]
+      },
+      "font_sizes_pt": {
+        "figure_title": 9.5,
+        "panel_label": 10.0,
+        "panel_title": 8.5,
+        "axis_label": 8.0,
+        "tick_label": 7.0,
+        "legend_title": 7.5,
+        "legend_text": 7.0,
+        "annotation": 7.0,
+        "significance": 7.5
+      },
+      "line_widths_pt": {
+        "axis_spine": 0.75,
+        "tick": 0.65,
+        "grid": 0.35,
+        "data_line": 1.3,
+        "error_bar": 0.75,
+        "bar_edge": 0.6,
+        "box_edge": 0.75,
+        "significance_bracket": 0.65
+      },
+      "tick_length_pt": 3.0,
+      "palette_name": "Paul Tol Muted (Colorblind-Safe)",
+      "palette": [
+        "#332288",
+        "#44AA99",
+        "#CC6677",
+        "#DDCC77",
+        "#88CCEE",
+        "#117733",
+        "#882255",
+        "#AA4499"
+      ],
+      "markers": ["o", "s", "D", "^", "v", "P", "X", "*"],
+      "linestyles": ["-", "--", "-.", ":", "-", "--", "-.", ":"],
+      "colors": {
+        "background": "#FFFFFF",
+        "panel_background": "#FFFFFF",
+        "axis": "#222222",
+        "text": "#111111",
+        "muted_text": "#4B5563",
+        "grid": "#ECEFF1",
+        "error_bar": "#222222"
+      },
+      "despine_top_right": true,
+      "show_y_grid": false,
+      "show_x_grid": false,
+      "export": {
+        "dpi": 300,
+        "line_art_dpi": 600,
+        "color_space": "RGB",
+        "svg_fonttype": "none",
+        "pdf_fonttype": 42,
+        "transparent_bg": false,
+        "preferred_formats": ["svg", "pdf", "png"]
+      }
+    },
+    "IEEE": {
+      "journal": "IEEE Transactions",
+      "column_widths_mm": {
+        "single": 88.9,
+        "one_and_half": 130,
+        "double": 181.9
+      },
+      "max_height_mm": 235,
+      "panel_label_style": "paren_lowercase",
+      "fonts": {
+        "latin": ["Times New Roman", "Liberation Serif", "DejaVu Serif", "Nimbus Roman", "serif"],
+        "cjk": ["Noto Serif CJK SC", "Noto Sans CJK SC", "SimSun", "Microsoft YaHei", "DejaVu Serif", "serif"]
+      },
+      "font_sizes_pt": {
+        "figure_title": 9.0,
+        "panel_label": 8.5,
+        "panel_title": 8.0,
+        "axis_label": 8.0,
+        "tick_label": 7.0,
+        "legend_title": 7.5,
+        "legend_text": 7.0,
+        "annotation": 7.0,
+        "significance": 7.0
+      },
+      "line_widths_pt": {
+        "axis_spine": 0.65,
+        "tick": 0.55,
+        "grid": 0.4,
+        "data_line": 1.15,
+        "error_bar": 0.65,
+        "bar_edge": 0.6,
+        "box_edge": 0.7,
+        "significance_bracket": 0.6
+      },
+      "tick_length_pt": 2.6,
+      "palette_name": "High-Contrast Print & Grayscale-Safe",
+      "palette": [
+        "#004488",
+        "#BB5566",
+        "#DDAA33",
+        "#009988",
+        "#332288",
+        "#EE7733",
+        "#0077BB",
+        "#222222"
+      ],
+      "markers": ["o", "s", "^", "D", "v", "x", "+", "*"],
+      "linestyles": ["-", "--", "-.", ":", "-.", "-", "--", "-."],
+      "colors": {
+        "background": "#FFFFFF",
+        "panel_background": "#FFFFFF",
+        "axis": "#000000",
+        "text": "#000000",
+        "muted_text": "#333333",
+        "grid": "#D9D9D9",
+        "error_bar": "#000000"
+      },
+      "despine_top_right": false,
+      "show_y_grid": true,
+      "show_x_grid": true,
+      "export": {
+        "dpi": 300,
+        "line_art_dpi": 600,
+        "color_space": "RGB",
+        "svg_fonttype": "none",
+        "pdf_fonttype": 42,
+        "transparent_bg": false,
+        "preferred_formats": ["svg", "pdf", "eps", "png"]
+      }
+    },
+    "Academic_CJK": {
+      "journal": "Chinese Academic Journal / Thesis (GB-friendly)",
+      "column_widths_mm": {
+        "single": 85,
+        "one_and_half": 125,
+        "double": 170
+      },
+      "max_height_mm": 225,
+      "panel_label_style": "uppercase_bold",
+      "fonts": {
+        "latin": ["Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Microsoft YaHei", "SimHei", "Arial", "DejaVu Sans", "sans-serif"],
+        "cjk": ["Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Microsoft YaHei", "SimHei", "PingFang SC", "DejaVu Sans", "sans-serif"]
+      },
+      "font_sizes_pt": {
+        "figure_title": 10.5,
+        "panel_label": 10.0,
+        "panel_title": 9.5,
+        "axis_label": 9.0,
+        "tick_label": 8.0,
+        "legend_title": 8.5,
+        "legend_text": 8.0,
+        "annotation": 7.5,
+        "significance": 8.0
+      },
+      "line_widths_pt": {
+        "axis_spine": 0.75,
+        "tick": 0.65,
+        "grid": 0.4,
+        "data_line": 1.3,
+        "error_bar": 0.75,
+        "bar_edge": 0.6,
+        "box_edge": 0.75,
+        "significance_bracket": 0.65
+      },
+      "tick_length_pt": 3.0,
+      "palette_name": "Okabe-Ito Refined (CJK Print-Safe)",
+      "palette": [
+        "#0072B2",
+        "#E69F00",
+        "#009E73",
+        "#CC79A7",
+        "#56B4E9",
+        "#D55E00",
+        "#332288",
+        "#595959"
+      ],
+      "markers": ["o", "s", "^", "D", "v", "P", "X", "*"],
+      "linestyles": ["-", "--", "-.", ":", "-", "--", "-.", ":"],
+      "colors": {
+        "background": "#FFFFFF",
+        "panel_background": "#FFFFFF",
+        "axis": "#1F2937",
+        "text": "#111827",
+        "muted_text": "#4B5563",
+        "grid": "#E5E7EB",
+        "error_bar": "#1F2937"
+      },
+      "despine_top_right": true,
+      "show_y_grid": true,
+      "show_x_grid": false,
+      "export": {
+        "dpi": 300,
+        "line_art_dpi": 600,
+        "color_space": "RGB",
+        "svg_fonttype": "none",
+        "pdf_fonttype": 42,
+        "transparent_bg": false,
+        "preferred_formats": ["svg", "pdf", "png"]
+      }
+    }
+  },
+  "heatmap_colormaps": {
+    "viridis": [
+      [0.0, "#440154"],
+      [0.25, "#3B528B"],
+      [0.5, "#21918C"],
+      [0.75, "#5EC962"],
+      [1.0, "#FDE725"]
+    ],
+    "cividis": [
+      [0.0, "#00204C"],
+      [0.25, "#414D6B"],
+      [0.5, "#7C7B78"],
+      [0.75, "#BCAF6F"],
+      [1.0, "#FFEA46"]
+    ],
+    "RdBu_r": [
+      [0.0, "#2166AC"],
+      [0.25, "#67A9CF"],
+      [0.5, "#F7F7F7"],
+      [0.75, "#EF8A62"],
+      [1.0, "#B2182B"]
+    ]
+  }
+}

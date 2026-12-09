@@ -1,0 +1,44 @@
+{
+  "_example_notice": "[EXAMPLE ONLY] Synthetic 4-slide starting deck spec for local testing of generation, targeted slide patching, diff verification, and rollback.",
+  "title": "Perovskite Passivation Progress [EXAMPLE ONLY]",
+  "slides": [
+    {
+      "role": "title",
+      "title": "Dual-Ligand Surface Passivation for FAPbI3 Solar Cells",
+      "subtitle": "Synthetic Demo v1 — Lab Group Update [EXAMPLE ONLY]",
+      "speaker_notes": "Opening overview of our surface passivation strategy on FAPbI3 films."
+    },
+    {
+      "role": "problem",
+      "title": "Unpassivated Surface Defects Limit Voc to 1.08 V",
+      "bullets": [
+        "Under-coordinated Pb2+ sites drive non-radiative recombination",
+        "Control FAPbI3 cells show 22.1% PCE and 1.08 V Voc (n = 12)",
+        "Target: suppress trap density without blocking carrier extraction"
+      ],
+      "source_citation": "synthetic_notes.md Sec 1, Table 1",
+      "speaker_notes": "Emphasize the Voc deficit relative to the Shockley-Queisser limit."
+    },
+    {
+      "role": "result",
+      "title": "Dual-Ligand Treatment Raises PCE to 25.4% and Voc to 1.18 V",
+      "bullets": [
+        "Passivated FAPbI3 achieves 25.4% champion PCE (mean 24.9 ± 0.3%, n = 12)",
+        "Photoluminescence lifetime increases from 410 ns to 1,850 ns (Fig. 3a)",
+        "Retains 92% initial efficiency after 1,000 h ISOS-L-1 aging"
+      ],
+      "source_citation": "synthetic_notes.md Sec 3, Fig. 3a & Table 2",
+      "speaker_notes": "Cite Fig. 3a original TRPL decay curve (do not redraw raw decay curve)."
+    },
+    {
+      "role": "conclusion",
+      "title": "Next Steps: Scale-Up Blade Coating and Encapsulation Tests",
+      "bullets": [
+        "Current data limited to 0.09 cm2 spin-coated lab devices",
+        "Next milestone: 10 cm2 mini-module blade coating under ambient RH 45%"
+      ],
+      "source_citation": "synthetic_notes.md Sec 4",
+      "speaker_notes": "Be transparent about active-area scaling limits before committee questions."
+    }
+  ]
+}

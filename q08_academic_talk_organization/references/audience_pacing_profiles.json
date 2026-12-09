@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0",
+  "description": "Audience-calibrated pacing, section allocation, speaking-rate budgets, evidence strength calibration, and Q&A coverage rules for academic-talk-organization-skill (Challenge 8).",
+  "speaking_rates": {
+    "zh": { "chars_per_min_min": 160, "chars_per_min_target": 190, "chars_per_min_max": 225 },
+    "en": { "words_per_min_min": 110, "words_per_min_target": 130, "words_per_min_max": 155 }
+  },
+  "evidence_strength_levels": {
+    "strong": {
+      "label_zh": "强证据",
+      "label_en": "Strong Evidence",
+      "allowed_claim_tone": "Direct quantitative conclusion with controls and replicates",
+      "forbidden_hedging_mismatch": false
+    },
+    "moderate": {
+      "label_zh": "中等证据",
+      "label_en": "Moderate Evidence",
+      "allowed_claim_tone": "Supported under stated experimental conditions; note boundary",
+      "forbidden_hedging_mismatch": false
+    },
+    "exploratory": {
+      "label_zh": "探索性/初步证据",
+      "label_en": "Exploratory Evidence",
+      "allowed_claim_tone": "Suggests / indicates trend; forbid 'proves' or 'guarantees'",
+      "overclaim_patterns": ["proves", "definitively", "guarantees", "100% solves", "彻底解决", "完全证明"]
+    },
+    "limited": {
+      "label_zh": "受限/边界条件证据",
+      "label_en": "Limited / Scoped Evidence",
+      "allowed_claim_tone": "Explicitly state scope gap, small n, or unvalidated regime",
+      "overclaim_patterns": ["proves", "universal", "generalizes to all", "完全适用", "彻底证明"]
+    }
+  },
+  "qa_required_categories": ["mechanism", "data_statistics", "controls_baselines", "limitations_scope"],
+  "audiences": {
+    "group_meeting": {
+      "label_zh": "组会 / 导师与课题组同行",
+      "label_en": "Lab Group Meeting / Advisor",
+      "section_time_ratio": { "context_question": 0.12, "method_design": 0.30, "results_analysis": 0.38, "risks_next_steps": 0.20 },
+      "jargon_policy": "Domain jargon acceptable; emphasize methodological assumptions, failure cases, and open risks.",
+      "recommended_sec_per_slide": 65
+    },
+    "thesis_defense": {
+      "label_zh": "学位答辩 / 答辩委员会",
+      "label_en": "Thesis Defense Committee",
+      "section_time_ratio": { "context_question": 0.18, "method_design": 0.25, "results_analysis": 0.40, "limitations_contribution": 0.17 },
+      "jargon_policy": "Define specialized terms for committee members from adjacent subfields; foreground independent contribution & validity boundaries.",
+      "recommended_sec_per_slide": 60
+    },
+    "grant_or_paper_review": {
+      "label_zh": "项目评审 / 基金与审稿专家",
+      "label_en": "Grant / Expert Review Panel",
+      "section_time_ratio": { "context_question": 0.20, "method_design": 0.22, "results_analysis": 0.42, "feasibility_limits": 0.16 },
+      "jargon_policy": "Lead with quantitative value, baseline fairness, statistical rigor, and explicit risk mitigation.",
+      "recommended_sec_per_slide": 55
+    },
+    "conference_peers": {
+      "label_zh": "学术会议同行汇报",
+      "label_en": "Conference Peer Talk",
+      "section_time_ratio": { "context_question": 0.20, "method_design": 0.25, "results_analysis": 0.40, "takeaways_limits": 0.15 },
+      "jargon_policy": "Concise visual claims, rapid pacing, high-impact takeaway headline on every slide.",
+      "recommended_sec_per_slide": 50
+    },
+    "interdisciplinary": {
+      "label_zh": "跨学科听众 / 综合评审",
+      "label_en": "Interdisciplinary Audience",
+      "section_time_ratio": { "context_question": 0.30, "method_design": 0.20, "results_analysis": 0.35, "impact_limits": 0.15 },
+      "jargon_policy": "Explain every domain acronym and metric intuition before showing complex data.",
+      "recommended_sec_per_slide": 60
+    }
+  }
+}
