@@ -26,11 +26,11 @@
    - **步骤编号连续性与方向检查**：检查 `Step 1..N` 是否缺号/重号，阻断非回流箭头的逆向倒流；
    - **物料守恒与断头流检查**：依据 `apparatus_symbols.json` 中 `requires_material_balance` 标记，验证核心装置部件均同时具备守恒流入口与出口（含产物/回流/排废）；
    - **显式不确定性登记**：自动汇总全部 `uncertain` 虚线问号连接与部件 `uncertainty_note` 进入 `uncertainty[]`。
-3. **17 类图元端口库与 7 层可编辑 SVG 编译 (`references/apparatus_symbols.json` + `scripts/route_ir_to_svg.py`)**：
-   - 支持**实验装置 P&ID（带反应器/泵/阀/加热器/控制器矢量图标与命名端口吸附）、编号工艺流程图、多阶段技术路线泳道图**三大模式；
-   - 对 7 类流向（`material`、`energy`、`information`、`recycle`、`waste`、`dependency`、`uncertain`）实施色盲安全且灰度可分辨的线色/虚线/箭头编码，并为回流循环自动开辟底部独立通道；
-   - 严格按 `flow_conventions.md` 输出 7 层标准语义 SVG（`#layer-background` / `#layer-stages` / `#layer-streams` / `#layer-units` / `#layer-labels` / `#layer-legend` / `#layer-provenance`）及 `traceability_map.json`。
-4. **源保真编辑 (`scripts/svg_source_edit.py`) + 渲染审计 (`scripts/render_and_audit_svg.py`) + 契约封包 (`scripts/build_result_json.py`)**：支持在已有 SVG 上定点修改文本/属性/样式并输出 `change_records.json`；多后端导出真实 PDF 与 300 DPI PNG，校验零重叠、零越界与图例同步；无损保留 `case_id` 和原 `output_contract` 全部字段。
+3. **17 类独立矢量图元端口库与 V3 7 层可编辑 SVG 编译 (`references/apparatus_symbols.json` + `scripts/route_ir_to_svg.py`)**：
+   - 支持**实验装置 P&ID（17 类独立矢量图元图标、`inset_zoom` 局部放大引线与命名端口吸附/多孔分散）、编号工艺流程图、多阶段技术路线泳道图（平底圆角阶段标题、`goal` 副标题与 `deliverable` 交付物胶囊）**三大模式；
+   - 对 7 类流向（`material`、`energy`、`information`、`recycle`、`waste`、`dependency`、`uncertain`）实施**色盲安全颜色 + 显式矢量虚线分段路径 + 单一内联矢量箭头**三重编码（在 PyMuPDF、librsvg、Inkscape、Chromium 下 100% 一致渲染），结合动态列宽净空、水平对齐吸附与防穿箱避障路由、全自动碰撞避让标签胶囊及中/英文自适应同步图例；
+   - 严格按 `flow_conventions.md` 输出 7 层标准语义 SVG（`#layer-background` / `#layer-stages` / `#layer-streams` / `#layer-units` / `#layer-labels` / `#layer-legend` / `#layer-provenance`）及 `traceability_map.json`，并向后兼容 `stages[]`/`step_no`/`branch_label`/`is_recycle` 等字段别名。
+4. **源保真编辑 (`scripts/svg_source_edit.py`) + 渲染审计 (`scripts/render_and_audit_svg.py`) + 契约封包 (`scripts/build_result_json.py`)**：支持在已有 SVG 上定点修改文本/属性/样式并输出 `change_records.json`；多后端导出真实 PDF 与 300 DPI PNG，校验零单元重叠、零标签压盖、零管路穿箱、零越界与图例箭头同步；无损保留 `case_id` 和原 `output_contract` 全部字段。
 
 ---
 
@@ -38,7 +38,7 @@
 
 > **诚实说明**：正式评测分数及基础 Agent / Skill Agent 三案例对照结果由 Bohrium / Harbor 平台统一运行生成，本文不编造任何平台评测分或正式测试答案。
 
-以下为我们在本地使用两组合成示意用例（`examples/minimal_apparatus_ir.json` 与 `examples/minimal_tech_route_ir.json`，非正式赛题）完成的双模式全链路工程实测：
+以下为我们在本地使用两组合成示意用例（`examples/minimal_apparatus_ir.json` 与 `examples/minimal_tech_route_ir.json`，非正式赛题）以及中文双语全流型/别名回归测试集完成的 V3 全链路工程实测：
 1. **Harbor 提交包合规自检**：全部纯 UTF-8 文本文件，0 二进制文件与软链接，全部 6 个 Python CLI 脚本均通过语法检查与 `--help` 测试。
-2. **实验装置模式实测**：8 部件（含双泵 `P-1`/`P-2`、主反应器 `R-1`、回流回路、废气出口与 1 处未明示压力接口 `uncertain`）、9 条多类型流线全部通过 `audit_route_topology.py`（物料守恒 100% 通过、2 项不确定性显式提取），编译输出 7 层 SVG 并成功导出真实 PDF 与 300 DPI PNG，几何与图例同步审计 `passed = true`。
-3. **技术路线模式实测**：3 阶段泳道（`Phase 1 -> Phase 3`）、5 个连续编号步骤（含决策节点、里程碑与失败回溯回路）同样一次通过拓扑校验、SVG 编译与渲染审计；源保真编辑补丁与 `build_result_json.py` 契约封包全量通过。
+2. **实验装置与全流型双语实测**：验证双泵 `P-1`/`P-2` 消歧、物料守恒、全 7 类流向（显式矢量虚线与内联箭头在 PyMuPDF 300 DPI PNG 中清晰可辨）、`inset_zoom` 放大引线、源保真编辑（`geometry_invariant_verified = true`）与 `build_result_json.py` 契约封包全量通过，`label_unit_overlap_count = 0`、`stream_crossing_count = 0`。
+3. **技术路线与别名回归实测**：验证 `phases[]` 及兼容别名 `stages[]`/`step_no`/`branch_label`/`is_recycle`、阶段 `goal` 与 `deliverable`、连续编号、决策分支与跨阶段反馈闭环，全部通过拓扑校验与 SVG 渲染审计（`audit.passed = true`）。

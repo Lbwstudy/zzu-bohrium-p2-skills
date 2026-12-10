@@ -25,45 +25,46 @@
 ## 2. 步骤顺序表达规范（方向 2）
 
 1. **严格 1-to-1 编号对应**：
-   - 工艺或操作步骤使用 `step_no: 1, 2, ..., N` 连续整数编号，并在 IR 顶层记录 `source_steps[]`（从原文抽取的原始有序步骤表）。
+   - 工艺或操作步骤使用 `step_number: 1, 2, ..., N`（兼容别名 `step_no`）连续整数编号，并在 IR 顶层记录 `source_steps[]`（从原文抽取的原始有序步骤表）。
    - 严禁跳号（如 `1 -> 2 -> 4`）、重号或与正文叙述顺序错位。
 2. **主序列、并行支路、决策与循环**：
    - **主序列**：用实线 `dependency` 或 `material` 沿推进方向串联；
    - **并行支路**：从 `manifold` 或分叉步骤同时引出多条并行流，汇合至下游汇合节点；
-   - **判断分支**：使用 `type: "decision"` 菱形节点，且每条出边标注 `branch_label`（如 `达标 / Yes`、`未达标 / No`）；
-   - **循环/回流**：所有逆向回到上游步骤的连线必须显式标记 `is_recycle: true`（或 `stream_type: "recycle"`），并走上方/下方独立回流通道（`curved_below` / `curved_above`）；任何未声明 `is_recycle: true` 的逆向步骤箭头均会被 `audit_flow_topology.py` 判定为**方向错误（`reversed_step_arrow`）**；
+   - **判断分支**：使用 `type: "decision"` 菱形节点，且每条出边标注 `label`（兼容别名 `branch_label`，如 `达标 / Yes`、`未达标 / No`）；
+   - **循环/回流**：所有逆向回到上游步骤的连线必须显式标记 `stream_type: "recycle"`（兼容 `is_recycle: true`），并走上方/下方或开放间隙独立回流通道；任何未声明回流/信息/未明示类型的逆向步骤箭头均会被 `audit_route_topology.py` 判定为**方向错误（`REVERSED_STEP_FLOW`）**；
    - **显式终止条件**：流程必须有明确的起止节点（`terminal` 或 `milestone`），给出终止判据或最终产物/交付物。
 
 ---
 
 ## 3. 材料、能量与信息流向表达规范（方向 3）
 
-为了同时满足**色盲友好（Okabe-Ito 视觉区分）**与**黑白打印可读**，所有流向采用**颜色 + 线型（dasharray）+ 箭头**双重编码：
+为了同时满足**色盲友好（Okabe-Ito 视觉区分）**与**黑白打印可读**，所有流向采用**颜色 + 显式矢量虚线/点线分段路径 + 内联矢量箭头**三重编码（兼顾 librsvg、Inkscape、Chromium、Illustrator 与 PyMuPDF 等无 `<marker>`/`stroke-dasharray` 支持的渲染后端）：
 
-| `stream_type` | 语义 | 颜色 (Hex) | 线型 (`stroke-dasharray`) | 线宽 | 审计规则 |
+| `stream_type` | 语义 | 颜色 (Hex) | 线型 (`dash_spec`) | 线宽 | 审计规则 |
 |---|---|---|---|---|---|
 | `material` | 物料 / 样品主流程 | `#0072B2` 钢蓝 | 实线 `""` | 2.4 | 参与物料连通守恒检查（防断头、防无源） |
 | `energy` | 加热 / 冷却 / 电能 | `#D55E00` 橘红 | 长虚线 `"9,4"` | 2.2 | 可单向输入至加热/制冷/驱动单元 |
 | `information` | 传感信号 / PLC 控制 | `#7A3E9D` 绛紫 | 点线 `"2.5,3.5"` | 1.9 | 衔接传感器、检测器、控制器与执行器 |
-| `recycle` | 回流 / 循环反馈 | `#009E73` 青绿 | 中虚线 `"6,3"` | 2.2 | 自动视为 `is_recycle: true`，走回流通道 |
-| `waste` | 废气 / 废液排放 | `#5C6773` 石板灰 | 点划线 `"8,3,2,3"` | 1.9 | 应指向 `waste_exit` 终端或尾气处理单元 |
-| `dependency` | 阶段推进 / 步骤依赖 | `#1B365D` 深藏青 | 粗实线 `""` | 2.5 | 禁止未标记 `is_recycle` 的逆向指向 |
-| `uncertain` | 原文未明示接口 | `#8C8C8C` 中灰 | 短虚线 `"4,4"` + `?` 徽标 | 1.8 | 必须附带 `uncertainty_note` 并写入 `result.json` |
+| `recycle` | 回流 / 循环反馈 | `#009E73` 青绿 | 中虚线 `"6,3"` | 2.2 | 自动视为 `is_recycle: true`，走独立回流通道 |
+| `waste` | 废气 / 废液排放 | `#5C6773` 石板灰 | 点划线 `"8,3,2,3"` | 1.9 | 应指向 `terminal` 终端或尾气处理单元 |
+| `dependency` | 阶段推进 / 步骤依赖 | `#1B365D` 深藏青 | 粗实线 `""` | 2.5 | 禁止未标记 `recycle` 的逆向指向 |
+| `uncertain` | 原文未明示接口 | `#8C8C8C` 中灰 | 短虚线 `"4,4"` + `?` 徽标 + 空心箭头 | 1.8 | 必须附带 `uncertainty_note` 并写入 `result.json` |
 
-**反断头与反反向硬规约**：
-- 所有非终端（`role` 非 `source`/`sink`/`waste_exit`/`instrument`/`control`/`callout`）的物料核心单元，若进入物料流则必须有明确的物料/回流/废料出口；若有物料输出则必须有明确进料来源（除非原文确实缺失并显式标注 `uncertain: true`）。
-- 禁止图例与正图线型脱节：`layer-legend` 由编译器根据活跃流型自动同步生成，并由 `render_and_audit_svg.py` 校验 `legend_stroke_parity`。
+**反断头、动态间隙与图例同步规约**：
+- 所有非终端（`role` 非 `source`/`sink`/`reservoir`/`feed`/`collector` 且 `requires_material_balance: true`）的物料核心单元，若进入物料流则必须有明确的物料/回流/废料出口；若有物料输出则必须有明确进料来源（除非原文确实缺失并显式标注 `uncertain: true`）。
+- 编译器根据跨列标签宽度自动计算列间净空（`gap_after`），并对共享端口自动分散锚点，避免标签胶囊压住单元边框或箭头。
+- 禁止图例与正图线型脱节：`layer-legend` 由编译器根据输入语言（自动中/英文切换）与活跃流型自动同步生成，并附带与正图一致的显式矢量箭头和分段虚线；由 `render_and_audit_svg.py` 校验图例同步、内联箭头完整性、标签不遮挡与管路不穿箱。
 
 ---
 
 ## 4. 技术路线表达规范（方向 4）
 
 技术路线图绝不能画成“几个平铺并列的文本框”，而必须清晰呈现**阶段演进逻辑**：
-1. **分阶段泳道（`stages[]`）**：按 `phase_no: 1 -> 2 -> 3` 自左向右（或自上而下）铺排，每阶段包含：
+1. **分阶段泳道（`phases[]`，兼容别名 `stages[]`）**：按阶段顺序自左向右铺排，单元通过 `phase_id`（兼容别名 `stage_id`）归属所属阶段，每阶段包含：
    - 阶段标题与编号（如 `Phase 1: 方案设计与平台搭建`）；
-   - **阶段目标 (`goal`)**；
-   - **输入 / 方法手段 / 产出 (`inputs` / `methods` / `outputs`)**；
-   - **阶段里程碑 (`milestone`)**：可检验的节点交付物（数据集、样机、验证报告等）。
+   - **可选阶段目标 (`goal` / `subtitle`)**：渲染于泳道平底标题栏内；
+   - **步骤与里程碑 (`step_box` / `decision` / `milestone`)**：含连续 `step_number` 与规格说明；
+   - **可选阶段交付物 (`deliverable`)**：渲染于泳道底部的交付物胶囊。
 2. **跨阶段依赖（`dependency`）**：上一阶段的输出或里程碑必须通过有向 `dependency` 箭头连接至下一阶段输入/任务；若存在“测试不通过 -> 回到上一阶段调参”的迭代闭环，使用带 `is_recycle: true` 的 `recycle` 弧线表达。
 
 ---

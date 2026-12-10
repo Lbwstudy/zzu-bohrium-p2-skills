@@ -38,6 +38,7 @@ def _render_route_report(result: dict[str, Any], trace: dict[str, Any], topo: di
         f"# Apparatus & Technical Route Provenance Report (`{result['case_id']}`)",
         "",
         f"- **Status**: `{result['status']}` | **Topology Audit**: `{result['export_checks'].get('topology_passed')}` | **SVG Audit**: `{result['export_checks'].get('svg_audit_passed')}`",
+        f"- **Visual QA Metrics**: `label_unit_overlap_count={result['export_checks'].get('label_unit_overlap_count')}`, `stream_crossing_count={result['export_checks'].get('stream_crossing_count')}`, `png_non_blank={result['export_checks'].get('png_non_blank')}`",
         f"- **Editable Source**: `{result['artifacts'].get('editable_source')}`",
         f"- **Exports**: PDF=`{result['artifacts'].get('pdf_preview')}`, PNG=`{result['artifacts'].get('png_preview')}`",
     ]
@@ -134,6 +135,9 @@ def main() -> int:
         "export_checks": {
             "topology_passed": topo_ok,
             "svg_audit_passed": svg_a_ok,
+            "label_unit_overlap_count": svg_audit.get("audit", {}).get("label_unit_overlap_count", 0),
+            "stream_crossing_count": svg_audit.get("audit", {}).get("stream_crossing_count", 0),
+            "png_non_blank": svg_audit.get("export", {}).get("artifacts", {}).get("png", {}).get("non_blank"),
             "topology_issues": topo.get("issues", []),
             "svg_issues": svg_audit.get("audit", {}).get("issues", []),
             "backends_used": svg_audit.get("export", {}).get("backends_used", {}),

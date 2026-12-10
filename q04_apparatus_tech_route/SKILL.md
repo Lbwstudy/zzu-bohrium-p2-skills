@@ -49,7 +49,7 @@ Read all actual source files and consult `$SKILL_DIR/references/flow_conventions
 3. **Streams**: Classify every connection strictly as `material`, `energy`, `information`, `recycle`, `waste`, `dependency`, or `uncertain` (dashed gray + `?` whenever a pipe/sensor interface is unstated or ambiguous in source—never invent solid pipes!).
 
 ### Phase 2: Author IR (`/app/work/route_ir.json`) & Run Pre-Render Topology Audit
-Author `/app/work/route_ir.json` (see `$SKILL_DIR/examples/minimal_apparatus_ir.json` and `examples/minimal_tech_route_ir.json` for `[EXAMPLE ONLY]` schema syntax) and IMMEDIATELY validate topology BEFORE drawing:
+Author `/app/work/route_ir.json` (see `$SKILL_DIR/examples/minimal_apparatus_ir.json` and `examples/minimal_tech_route_ir.json` for `[EXAMPLE ONLY]` schema syntax; defensive aliases `stages[]`/`stage_id`/`step_no`/`branch_label`/`is_recycle` are also supported) and IMMEDIATELY validate topology BEFORE drawing:
 
 ```bash
 python3 "$SKILL_DIR/scripts/audit_route_topology.py" \
@@ -86,7 +86,7 @@ python3 "$SKILL_DIR/scripts/render_and_audit_svg.py" \
   --dpi 300 \
   --out-audit /app/output/svg_audit.json
 ```
-Verify `audit.passed == true` (zero unit overlaps, zero canvas clipping, 100% stream-to-legend sync, editable `<text>`, safe CJK font stack) and visually inspect `/app/output/apparatus_route.png`.
+Verify `audit.passed == true` (zero unit overlaps, zero label-on-unit or label-on-label collisions, zero stream-through-unit crossings, zero canvas clipping, 100% stream-to-legend sync with inline arrowheads, editable `<text>`, safe CJK font stack) and visually inspect `/app/output/apparatus_route.png`.
 
 ### Phase 5: Package Harbor Contract Output (`/app/output/result.json`)
 ```bash
@@ -107,10 +107,10 @@ python3 "$SKILL_DIR/scripts/build_result_json.py" \
 ## 3. Bundled Resources
 
 - `scripts/probe_env_and_case.py`: Environment, font (`fc-list`), renderer, and Harbor case/contract inspector.
-- `scripts/audit_route_topology.py`: Pre-render topological validator (homogeneous unit tags, step continuity, material balance/dead-end pipes, ports, uncertainty extraction).
-- `scripts/route_ir_to_svg.py`: 7-layer vector apparatus/process/roadmap SVG compiler + `traceability_map.json`.
+- `scripts/audit_route_topology.py`: Pre-render topological validator (homogeneous unit tags, step continuity, material balance/dead-end pipes, decision branches, `zoom_target` & cross-phase links, uncertainty extraction, plus schema alias normalization).
+- `scripts/route_ir_to_svg.py`: V3 7-layer vector apparatus/process/roadmap SVG compiler (17 distinct P&ID stencils + `inset_zoom` callouts, universal explicit dashed subpaths & single inline vector arrowheads for 100% cross-renderer fidelity, dynamic column gutters, shared-port spreading, obstacle-free routing, collision-free label pill placement, auto-bilingual legend) + `traceability_map.json`.
 - `scripts/svg_source_edit.py`: Universal source-preserving SVG DOM patcher (supports ID-based ops + ID-less `--text-replace`/`--color-map`/`--transparent-bg`, `geometry_sha256` invariance proof, direct PDF/PNG re-export, and `change_records.json`).
-- `scripts/render_and_audit_svg.py`: Multi-backend PDF/PNG exporter + geometric/legend/font/PNG non-blank auditor.
+- `scripts/render_and_audit_svg.py`: Multi-backend PDF/PNG exporter + geometric/crossing/label-overlap/legend-arrowhead/font/PNG non-blank auditor.
 - `scripts/build_result_json.py`: Harbor `result.json` + Markdown `route_provenance_report.md` packager preserving `case_id` and all `output_contract` fields.
 - `references/apparatus_symbols.json` & `references/flow_conventions.md`: 17 vector stencils, named port catalog, 7 colorblind-safe stream styles, and engineering drafting conventions.
 - `examples/minimal_apparatus_ir.json` & `examples/minimal_tech_route_ir.json`: `[EXAMPLE ONLY]` synthetic apparatus P&ID and 3-phase technical roadmap inputs.

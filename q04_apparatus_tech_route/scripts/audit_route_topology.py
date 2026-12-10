@@ -4,14 +4,14 @@
 Stdlib-only CLI tool for apparatus-tech-route-skill (Challenge 4).
 Audits route_ir.json BEFORE rendering so structural errors (reversed streams,
 dead-end material pipes, missing tags on duplicate apparatus units, broken step
-numbering, invalid ports, or missing source citations) are caught immediately.
+numbering, invalid ports, broken zoom_target, or missing source citations) are
+caught immediately. Accepts canonical keys and documented schema aliases.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
@@ -24,7 +24,45 @@ def load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def audit_ir(ir: dict[str, Any], symbols: dict[str, Any]) -> dict[str, Any]:
+def normalize_ir(raw: dict[str, Any]) -> dict[str, Any]:
+    """Normalize schema aliases without mutating the caller's original dict."""
+    ir = dict(raw)
+    raw_units = raw.get("units") if raw.get("units") is not None else raw.get("nodes", [])
+    raw_streams = raw.get("streams") if raw.get("streams") is not None else raw.get("edges", [])
+    raw_phases = raw.get("phases") if raw.get("phases") is not None else raw.get("stages", [])
+
+    units: list[dict[str, Any]] = []
+    for u in list(raw_units or []):
+        nu = dict(u)
+        if nu.get("step_number") is None and nu.get("step_no") is not None:
+            nu["step_number"] = nu["step_no"]
+        if not nu.get("phase_id") and nu.get("stage_id"):
+            nu["phase_id"] = nu["stage_id"]
+        units.append(nu)
+
+    streams: list[dict[str, Any]] = []
+    for s in list(raw_streams or []):
+        ns = dict(s)
+        if not ns.get("from") and ns.get("source"):
+            ns["from"] = ns["source"]
+        if not ns.get("to") and ns.get("target"):
+            ns["to"] = ns["target"]
+        if not ns.get("label") and ns.get("branch_label"):
+            ns["label"] = ns["branch_label"]
+        st = str(ns.get("stream_type", "material")).lower()
+        if ns.get("is_recycle") and st not in ("recycle", "information", "uncertain"):
+            ns["stream_type"] = "recycle"
+        streams.append(ns)
+
+    phases = [dict(p) for p in list(raw_phases or [])]
+    ir["units"] = units
+    ir["streams"] = streams
+    ir["phases"] = phases
+    return ir
+
+
+def audit_ir(raw_ir: dict[str, Any], symbols: dict[str, Any]) -> dict[str, Any]:
+    ir = normalize_ir(raw_ir)
     issues: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
     uncertainty: list[dict[str, Any]] = []
@@ -72,6 +110,13 @@ def audit_ir(ir: dict[str, Any], symbols: dict[str, Any]) -> dict[str, Any]:
         if u.get("uncertainty_note"):
             uncertainty.append({"kind": "unit", "id": uid, "note": u["uncertainty_note"], "source_ref": u.get("source_ref", "")})
 
+    # 0. Zoom target validation for inset_zoom units
+    for uid, u in unit_by_id.items():
+        if str(u.get("type", "")).lower() == "inset_zoom" and u.get("zoom_target"):
+            zt = str(u["zoom_target"]).strip()
+            if zt not in unit_by_id:
+                issues.append({"code": "BROKEN_ZOOM_TARGET", "unit_id": uid, "zoom_target": zt})
+
     # 1. Homogeneous units disambiguation check (e.g., 2+ pumps or valves must have distinct tags)
     apparatus_types_requiring_tags = {k for k, v in unit_defs.items() if v.get("category") == "apparatus"}
     for utype, cnt in type_counts.items():
@@ -99,9 +144,11 @@ def audit_ir(ir: dict[str, Any], symbols: dict[str, Any]) -> dict[str, Any]:
     # 3. Stream endpoints, ports, conservation & step direction checks
     conserved_in: dict[str, list[str]] = defaultdict(list)
     conserved_out: dict[str, list[str]] = defaultdict(list)
+    outgoing_by_unit: dict[str, list[dict[str, Any]]] = defaultdict(list)
     any_in: dict[str, int] = defaultdict(int)
     any_out: dict[str, int] = defaultdict(int)
     step_of = {uid: sn for sn, uid in step_numbers}
+    cross_phase_links = 0
 
     for s in streams:
         sid = str(s.get("id", "")).strip() or f"{s.get('from')}->{s.get('to')}"
@@ -132,6 +179,10 @@ def audit_ir(ir: dict[str, Any], symbols: dict[str, Any]) -> dict[str, Any]:
 
         any_out[src] += 1
         any_in[dst] += 1
+        outgoing_by_unit[src].append(s)
+        if unit_by_id[src].get("phase_id") and unit_by_id[dst].get("phase_id") and unit_by_id[src].get("phase_id") != unit_by_id[dst].get("phase_id"):
+            cross_phase_links += 1
+
         if stream_defs.get(stype, {}).get("is_material_conserved", False):
             conserved_out[src].append(sid)
             conserved_in[dst].append(sid)
@@ -148,6 +199,8 @@ def audit_ir(ir: dict[str, Any], symbols: dict[str, Any]) -> dict[str, Any]:
                 })
 
         if stype == "uncertain" or s.get("uncertainty_note"):
+            if stype == "uncertain" and not s.get("uncertainty_note") and "?" not in str(s.get("label", "")):
+                warnings.append({"code": "UNCERTAIN_MISSING_NOTE", "stream_id": sid})
             uncertainty.append({
                 "kind": "stream",
                 "id": sid,
@@ -158,6 +211,17 @@ def audit_ir(ir: dict[str, Any], symbols: dict[str, Any]) -> dict[str, Any]:
             })
         elif not s.get("source_ref") and not s.get("source_refs"):
             warnings.append({"code": "UNTRACED_STREAM", "stream_id": sid})
+
+    # 3b. Decision gate branch check
+    for uid, u in unit_by_id.items():
+        if str(u.get("type", "")).lower() == "decision":
+            outs = outgoing_by_unit.get(uid, [])
+            if len(outs) < 2 or any(not str(o.get("label", "")).strip() for o in outs):
+                warnings.append({
+                    "code": "DECISION_MISSING_BRANCH",
+                    "unit_id": uid,
+                    "outgoing_count": len(outs),
+                })
 
     # 4. Material balance check for apparatus units
     if mode in ("apparatus", "hybrid"):
@@ -184,12 +248,14 @@ def audit_ir(ir: dict[str, Any], symbols: dict[str, Any]) -> dict[str, Any]:
         if any_in[uid] == 0 and any_out[uid] == 0 and len(units) > 1:
             warnings.append({"code": "ISOLATED_UNIT", "id": uid})
 
-    # 6. Phase reference check for technical_route mode
+    # 6. Phase reference & cross-phase connectivity check for technical_route mode
     phase_ids = {p["id"] for p in phases if "id" in p}
     for u in units:
         pid = u.get("phase_id")
         if pid and phase_ids and pid not in phase_ids:
             issues.append({"code": "UNKNOWN_PHASE_ID", "unit_id": u["id"], "phase_id": pid})
+    if len(phases) >= 2 and cross_phase_links == 0:
+        warnings.append({"code": "ROADMAP_NO_CROSS_PHASE_LINK", "phases": len(phases)})
 
     for note in ir.get("uncertainty", []):
         uncertainty.append({"kind": "case_note", "note": note} if isinstance(note, str) else note)
