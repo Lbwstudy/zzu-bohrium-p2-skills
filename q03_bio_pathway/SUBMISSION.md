@@ -1,7 +1,7 @@
 # 生物机制图与通路图 Skill (`biological-mechanism-pathway-skill`) — 提交说明
 
 - **对应赛题**：生物机制图与通路图（`challenge-83d4f050` / `ARMI:2611.000060v1` / workorder: `biological_mechanism_pathway`）
-- **提交目录结构**：根目录包含 `SKILL.md`、`SUBMISSION.md`、`GITHUB_URL.txt`，以及 `scripts/`（5 个标准库优先的 Python 3.10+ CLI 工具）、`references/`（SBGN 风格与生物命名规范）、`examples/`（明确标注 `[EXAMPLE ONLY]` 的合成通路 IR 与源保真编辑补丁示例）。全部为纯 UTF-8 文本文件，不含任何二进制文件、软链接或敏感凭证。
+- **提交目录结构**：根目录包含 `SKILL.md`、`SUBMISSION.md`、`GITHUB_URL.txt`，以及 `scripts/`（6 个标准库优先的 Python 3.10+ CLI 工具）、`references/`（SBGN 风格与生物命名规范）、`examples/`（明确标注 `[EXAMPLE ONLY]` 的合成通路 IR 与源保真编辑补丁示例）。全部为纯 UTF-8 文本文件，不含任何二进制文件、软链接或敏感凭证。
 
 ---
 
@@ -21,14 +21,14 @@
 ## 好作品
 
 ### 核心方法与架构
-1. **阶段 0 环境与输入探查 (`scripts/probe_env_and_case.py`)**：自动读取 `/input/case.json`、`task.md`、`environment/resources.yaml` 与真实输入文件（含 CSV/TSV 表达矩阵预览与已有 SVG 探测），提取 `output_contract` 必需字段、自动判定“新建生成”或“源保真编辑”模式，并通过 `fc-list` 探查中英文字体栈与 SVG 导出后端。
+1. **阶段 0–1 环境探查与渲染前生物逻辑审计 (`scripts/probe_env_and_case.py` + `scripts/audit_pathway_ir.py`)**：自动读取 `/input/case.json`、`task.md`、`environment/resources.yaml` 与真实输入文件，提取 `output_contract` 必需字段、探查中英文字体栈；并在编译 SVG 前运行 `audit_pathway_ir.py` 预检悬空边、跨膜受体/基因区室错位、同向反向矛盾边以及人类/鼠类基因大小写规范。
 2. **SBGN 对齐的生物规范与亚细胞编译器 (`scripts/pathway_ir_to_svg.py` + `references/sbgn_pathway_styles.json` + `references/bio_nomenclature_rules.md`)**：
    - **真实亚细胞拓扑布局**：自上而下严格构建 `extracellular` → **双层磷脂头部+疏水核心脂质双分子层 (`plasma_membrane`)** → `cytoplasm`（支持嵌套线粒体 `mitochondria` / 内质网高尔基体 `er_golgi` / 内体溶酶体 `endosome_lysosome`）→ **双层虚线核膜 + DNA 启动子基线 (`nucleus`)**；
    - **8 类 SBGN 几何图元与物种字体约束**：跨膜受体 (`receptor`) 物理跨膜锚定于脂质双分子层；基因 (`gene`) 自动强制 `font-style="italic"` 斜体；复合物 (`complex`) 双边框内嵌亚基芯片；小分子/药物 (`small_molecule`) 六边形、RNA 平行四边形、细胞类型椭圆、表型结果胶囊框；
-   - **11 类交互语义与外侧反馈专用通道**：激活（蓝箭头）、抑制（红钝头 `marker-tbar`）、磷酸化（`+P`）、泛素化（`+Ub`）、结合（双圆点）、转运（绿色虚线跨区室箭头）、转录调控（`Tx`）、正/负反馈（自动走右侧外置 Bezier 专用通道，绝不横穿中间节点）、不确定关系（灰色点线 `?`）；
-   - **定量数据绑定与 V3 跨后端全一致渲染**：支持 `--data-csv` 实时绑定表达量表并生成同步连续色阶条（Colorbar）；在全部 `<text>` 上显式注入中英文字体栈（防衬线回退/豆腐块），通过显式矢量分段子路径渲染核膜/线粒体内膜/转运/反馈/图例虚线，结合共享端口自动分散与标签碰撞避让，确保 PyMuPDF、librsvg、Inkscape 与 Chromium 渲染一致；同步输出 `traceability_map.json` 并兼容常见字段别名。
-3. **源保真 DOM 补丁器 (`scripts/svg_source_edit.py`)**：支持针对已有 SVG 的结构化补丁（`update_text`、`add_edge`、`move_node`、`delete_element`、`sync_legend`）以及无 ID 第三方 SVG 的 `--text-replace` / `--color-map` 替换，内置 `geometry_sha256` 几何不变性校验与逐条 `change_records.json` 记录。
-4. **生物学+几何双维度自动审计与多格式导出 (`scripts/render_and_audit_pathway.py`) + 契约封包 (`scripts/build_result_json.py`)**：自动按 `rsvg-convert` → `inkscape` → `cairosvg` → `pymupdf` 降级导出 `.pdf` 与 ≥300 DPI `.png`（按需 `.eps`/`.tiff`），自动核查 6 层结构、显式字体栈、文字可编辑性、零节点重叠、零标签压盖节点 (`LABEL_NODE_OVERLAP`)、零画布裁切、**基因斜体合规 (`GENE_ITALIC_CHECK`)、受体跨膜锚定 (`RECEPTOR_MEMBRANE_CHECK`)、抑制 T-bar 端点 (`INHIBITION_TBAR_CHECK`)、图例防溢出与色阶同步 (`LEGEND_SYNC_CHECK`)** 与 PNG 非空白校验；最终无损保留 `case_id` 及全部 `output_contract` 字段写入 `/app/output/result.json` 并生成可读溯源报告 `pathway_provenance_report.md`。
+   - **11 类交互语义与障碍避让路由**：激活（蓝箭头）、抑制（红钝头 `marker-tbar`）、磷酸化（`+P`）、泛素化（`+Ub`）、结合（双圆点）、转运（绿色虚线跨区室箭头）、转录调控（`Tx`）、正/负反馈（自动走右侧外置 Bezier 专用通道，绝不横穿中间节点）、不确定关系（灰色点线 `?`），并对跨层连线自动评估左右旁路绕行，避免斜穿非端点节点；
+   - **定量数据绑定与 V4 跨后端全一致渲染**：支持 `--data-csv` 实时绑定表达量表并生成同步连续色阶条（Colorbar）；在全部 `<text>` 上显式注入中英文字体栈（防衬线回退/豆腐块），通过显式矢量分段子路径渲染核膜/线粒体内膜/转运/反馈/图例虚线，结合共享端口自动分散与标签碰撞避让，确保 PyMuPDF、librsvg、Inkscape 与 Chromium 渲染一致；同步输出 `traceability_map.json` 并兼容常见字段别名。
+3. **源保真 DOM 补丁器 (`scripts/svg_source_edit.py`)**：支持针对已有 SVG 的结构化补丁（`update_text`、`add_edge`、`move_node`、`delete_element`、`sync_legend`，V4 补丁新增边与双语图例项同步使用显式字体栈、显式虚线子路径与切线方向匹配的矢量箭头/T-bar）以及无 ID 第三方 SVG 的 `--text-replace` / `--color-map` 替换，内置 `geometry_sha256` 几何不变性校验与逐条 `change_records.json` 记录。
+4. **生物学+几何双维度自动审计与多格式导出 (`scripts/render_and_audit_pathway.py`) + 契约封包 (`scripts/build_result_json.py`)**：自动按 `rsvg-convert` → `inkscape` → `cairosvg` → `pymupdf` 降级导出 `.pdf` 与 ≥300 DPI `.png`（按需 `.eps`/`.tiff`），自动核查 6 层结构、显式字体栈、文字可编辑性、零节点重叠、零连线穿刺非端点节点 (`EDGE_NODE_CROSSING`)、零标签压盖节点 (`LABEL_NODE_OVERLAP`)、零画布裁切、**基因斜体合规 (`GENE_ITALIC_CHECK`)、受体跨膜锚定 (`RECEPTOR_MEMBRANE_CHECK`)、抑制 T-bar 端点 (`INHIBITION_TBAR_CHECK`)、图例防溢出与色阶同步 (`LEGEND_SYNC_CHECK`)** 与 PNG 非空白校验；最终无损保留 `case_id` 及全部 `output_contract` 字段写入 `/app/output/result.json` 并生成可读溯源报告 `pathway_provenance_report.md`。
 
 ---
 

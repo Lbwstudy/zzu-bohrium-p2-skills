@@ -132,6 +132,7 @@ def audit_ga_svg(svg_path: Path) -> dict[str, Any]:
     roles_found: set[str] = set()
     used_entities: set[str] = set()
     used_groups: set[str] = set()
+    entity_bboxes: list[tuple[str, tuple[float, float, float, float]]] = []
     traceable_total = 0
     traceable_covered = 0
 
@@ -155,8 +156,11 @@ def audit_ga_svg(svg_path: Path) -> dict[str, Any]:
             traceable_total += 1
             if el.attrib.get("data-source-ref", "").strip():
                 traceable_covered += 1
+            ebb = parse_bbox(el.attrib.get("data-entity-bbox", ""))
+            if ebb:
+                entity_bboxes.append((el.attrib.get("data-entity-id", ""), ebb))
 
-        if el.attrib.get("data-bar-id"):
+        if el.attrib.get("data-bar-id") or el.attrib.get("data-line-id") or el.attrib.get("data-table-id"):
             if el.attrib.get("data-group"):
                 used_groups.add(el.attrib["data-group"])
             traceable_total += 1
@@ -176,6 +180,14 @@ def audit_ga_svg(svg_path: Path) -> dict[str, Any]:
                 overlaps.append((panel_bboxes[i][0], panel_bboxes[j][0]))
     if overlaps:
         errors.append({"code": "PANEL_OVERLAP", "pairs": overlaps})
+
+    ent_overlaps: list[tuple[str, str]] = []
+    for i in range(len(entity_bboxes)):
+        for j in range(i + 1, len(entity_bboxes)):
+            if boxes_overlap(entity_bboxes[i][1], entity_bboxes[j][1]):
+                ent_overlaps.append((entity_bboxes[i][0], entity_bboxes[j][0]))
+    if ent_overlaps:
+        errors.append({"code": "ENTITY_NODE_OVERLAP", "pairs": ent_overlaps})
 
     # 4-element narrative check
     missing_roles = sorted(REQUIRED_ROLES - roles_found)

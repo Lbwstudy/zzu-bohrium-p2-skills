@@ -174,6 +174,10 @@ def normalize_ga_ir(raw: dict[str, Any]) -> dict[str, Any]:
             np["kpi_cards"] = np.get("kpis") if np.get("kpis") is not None else np.get("metrics")
         if np.get("bar_chart") is None:
             np["bar_chart"] = np.get("chart") if np.get("chart") is not None else np.get("bars")
+        if np.get("line_chart") is None:
+            np["line_chart"] = np.get("trend_chart") if np.get("trend_chart") is not None else np.get("kinetics")
+        if np.get("comparison_table") is None:
+            np["comparison_table"] = np.get("table") if np.get("table") is not None else np.get("matrix")
         if np.get("bullets") is None:
             np["bullets"] = np.get("takeaways") if np.get("takeaways") is not None else np.get("points")
         ef = np.get("entity_flow")
@@ -266,10 +270,43 @@ def build_defs(font_family: str) -> str:
   </defs>"""
 
 
+def render_role_icon(role: str, cx: float, cy: float) -> str:
+    """Render a minimal crisp inline vector icon inside the panel dark header strip."""
+    if role == "problem":
+        return (
+            f'      <circle cx="{cx:.1f}" cy="{cy:.1f}" r="6.5" fill="none" stroke="#FFFFFF" stroke-width="1.4" stroke-opacity="0.9"/>'
+            f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="2.3" fill="#FFFFFF" fill-opacity="0.9"/>'
+        )
+    if role == "method":
+        return (
+            f'      <rect x="{cx - 6.5:.1f}" y="{cy - 5.5:.1f}" width="5.5" height="5.5" rx="1.2" fill="#FFFFFF" fill-opacity="0.9"/>'
+            f'<rect x="{cx + 1.0:.1f}" y="{cy + 0.2:.1f}" width="5.5" height="5.5" rx="1.2" fill="#FFFFFF" fill-opacity="0.9"/>'
+            f'<path d="M {cx - 1.0:.1f},{cy - 2.8:.1f} L {cx + 3.8:.1f},{cy - 2.8:.1f} L {cx + 3.8:.1f},{cy + 0.2:.1f}" fill="none" stroke="#FFFFFF" stroke-width="1.2" stroke-opacity="0.85"/>'
+        )
+    if role == "results":
+        return (
+            f'      <rect x="{cx - 6.0:.1f}" y="{cy - 1.0:.1f}" width="3.2" height="7.0" rx="0.8" fill="#FFFFFF" fill-opacity="0.9"/>'
+            f'<rect x="{cx - 1.5:.1f}" y="{cy - 6.0:.1f}" width="3.2" height="12.0" rx="0.8" fill="#FFFFFF" fill-opacity="0.9"/>'
+            f'<rect x="{cx + 3.0:.1f}" y="{cy - 3.5:.1f}" width="3.2" height="9.5" rx="0.8" fill="#FFFFFF" fill-opacity="0.9"/>'
+        )
+    return (
+        f'      <circle cx="{cx:.1f}" cy="{cy:.1f}" r="6.5" fill="none" stroke="#FFFFFF" stroke-width="1.4" stroke-opacity="0.9"/>'
+        f'<polyline points="{cx - 3.2:.1f},{cy + 0.2:.1f} {cx - 0.6:.1f},{cy + 2.8:.1f} {cx + 3.6:.1f},{cy - 2.6:.1f}" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
+    )
+
+
 def compute_panel_rects(layout: str, canvas_w: float, canvas_h: float, top_y: float, bottom_y: float, n_panels: int) -> list[dict[str, float]]:
     margin_x = 28.0
     usable_w = canvas_w - 2 * margin_x
     usable_h = bottom_y - top_y
+
+    if layout == "horizontal_3panel" and n_panels == 3:
+        gap_x = 26.0
+        pw = (usable_w - 2 * gap_x) / 3.0
+        return [
+            {"x": round(margin_x + i * (pw + gap_x), 1), "y": round(top_y, 1), "w": round(pw, 1), "h": round(usable_h, 1)}
+            for i in range(3)
+        ]
 
     if layout == "grid_2x2" and n_panels == 4:
         gap_x = 30.0
@@ -441,6 +478,7 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
             f'      <text id="{esc(pid)}-title" x="{px + 14:.1f}" y="{py + 21.5:.1f}" '
             f'font-family="{esc(font_family)}" font-size="{panel_hdr_size:.1f}" font-weight="700" fill="#FFFFFF">{esc(ptitle)}</text>'
         )
+        panels_svg.append(render_role_icon(role, px + pw - 18.0, py + hdr_h / 2.0))
         panels_svg.append("    </g>")
 
         cur_y = py + hdr_h + 14.0
@@ -464,16 +502,80 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
         content_bottom = py + ph - 12.0 - bullets_h - scale_h
         avail_h = max(90.0, content_bottom - cur_y)
 
-        # 1) Entity Flow mini-diagram
+        # 1) Entity Flow mini-diagram (supports 1D linear AND 2D branching/merging/feedback!)
         ef = panel.get("entity_flow")
         if isinstance(ef, dict) and ef.get("nodes"):
             ef_nodes = ef["nodes"]
             ef_edges = ef.get("edges") or []
             n_cnt = len(ef_nodes)
-            horizontal_ef = (pw >= 420.0 and n_cnt <= 4)
+            out_deg: dict[str, int] = {}
+            in_deg: dict[str, int] = {}
+            for ee in ef_edges:
+                s_k, t_k = str(ee.get("source", "")), str(ee.get("target", ""))
+                out_deg[s_k] = out_deg.get(s_k, 0) + 1
+                in_deg[t_k] = in_deg.get(t_k, 0) + 1
+            has_rc = any(("row" in en or "col" in en) for en in ef_nodes)
+            is_branching = has_rc or any(v > 1 for v in out_deg.values()) or any(v > 1 for v in in_deg.values())
+            horizontal_ef = (pw >= 420.0 and n_cnt <= 4 and not is_branching)
             ef_pos: dict[str, dict[str, float]] = {}
 
-            if horizontal_ef:
+            if is_branching:
+                # 2D Grid layout: use explicit row/col or topological BFS levels
+                if has_rc:
+                    rc_nodes = [(int(en.get("row", i)), int(en.get("col", 0)), en) for i, en in enumerate(ef_nodes)]
+                else:
+                    adj: dict[str, list[str]] = {str(en["id"]): [] for en in ef_nodes}
+                    indeg = {str(en["id"]): 0 for en in ef_nodes}
+                    for ee in ef_edges:
+                        sk, tk = str(ee.get("source", "")), str(ee.get("target", ""))
+                        if sk in adj and tk in indeg and sk != tk:
+                            adj[sk].append(tk)
+                            indeg[tk] += 1
+                    level_of: dict[str, int] = {}
+                    q_bfs = [nid for nid, d in indeg.items() if d == 0] or [str(ef_nodes[0]["id"])]
+                    for nid in q_bfs:
+                        level_of[nid] = 0
+                    head = 0
+                    while head < len(q_bfs):
+                        u = q_bfs[head]
+                        head += 1
+                        for v in adj.get(u, []):
+                            if v not in level_of:
+                                level_of[v] = level_of[u] + 1
+                                q_bfs.append(v)
+                    for en in ef_nodes:
+                        level_of.setdefault(str(en["id"]), 0)
+                    col_cnt: dict[int, int] = {}
+                    rc_nodes = []
+                    for en in ef_nodes:
+                        lv = level_of[str(en["id"])]
+                        c_i = col_cnt.get(lv, 0)
+                        col_cnt[lv] = c_i + 1
+                        rc_nodes.append((lv, c_i, en))
+
+                rows_set = sorted({r for r, _, _ in rc_nodes})
+                n_rows_ef = max(1, len(rows_set))
+                row_map = {r: ri for ri, r in enumerate(rows_set)}
+                by_row: dict[int, list[tuple[int, dict[str, Any]]]] = {}
+                for r, c, en in rc_nodes:
+                    by_row.setdefault(row_map[r], []).append((c, en))
+                max_c_ef = max(len(v) for v in by_row.values())
+                gap_x_ef = 16.0
+                gap_y_ef = min(30.0, max(20.0, (avail_h - n_rows_ef * 44.0) / max(1, n_rows_ef - 1))) if n_rows_ef > 1 else 20.0
+                nh = min(54.0, max(38.0, (avail_h - gap_y_ef * max(0, n_rows_ef - 1)) / n_rows_ef))
+                total_h_ef = n_rows_ef * nh + max(0, n_rows_ef - 1) * gap_y_ef
+                start_y_ef = cur_y + max(2.0, (avail_h - total_h_ef) / 2.0)
+                for ri in range(n_rows_ef):
+                    r_items = sorted(by_row.get(ri, []), key=lambda t: t[0])
+                    nc_r = max(1, len(r_items))
+                    nw_r = min(145.0, (inner_w - gap_x_ef * (nc_r - 1)) / nc_r)
+                    row_tot_w = nc_r * nw_r + (nc_r - 1) * gap_x_ef
+                    rx0 = inner_x + (inner_w - row_tot_w) / 2.0
+                    ny = start_y_ef + ri * (nh + gap_y_ef)
+                    for ci, (_, en) in enumerate(r_items):
+                        nx = rx0 + ci * (nw_r + gap_x_ef)
+                        ef_pos[str(en["id"])] = {"x": nx, "y": ny, "w": nw_r, "h": nh, "cx": nx + nw_r / 2.0, "cy": ny + nh / 2.0}
+            elif horizontal_ef:
                 gap = 46.0
                 nw = min(155.0, (inner_w - gap * (n_cnt - 1)) / n_cnt)
                 nh = min(68.0, avail_h * 0.62)
@@ -502,42 +604,70 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
                 kind = str(ee.get("kind", "activation"))
                 verif = str(ee.get("verification", "uncertain" if kind == "uncertain" else "verified"))
                 esrc = ";".join(normalize_refs(ee.get("source_ref")))
-                if horizontal_ef:
-                    x1, y1 = sp["x"] + sp["w"], sp["cy"]
-                    x2, y2 = tp["x"] - 2.0, tp["cy"]
-                    end_x, end_y = (x2 - 5.0 if kind not in ("inhibition", "binding") else x2), y2
+                dx_e, dy_e = tp["cx"] - sp["cx"], tp["cy"] - sp["cy"]
+                is_horiz_edge = abs(dy_e) < 12.0
+                is_up_edge = dy_e < -12.0
+
+                if is_horiz_edge:
+                    if dx_e >= 0:
+                        x1, y1 = sp["x"] + sp["w"], sp["cy"]
+                        x2, y2 = tp["x"] - 2.0, tp["cy"]
+                        end_x, end_y = (x2 - 5.0 if kind not in ("inhibition", "binding") else x2), y2
+                        ang = 0.0
+                    else:
+                        x1, y1 = sp["x"], sp["cy"]
+                        x2, y2 = tp["x"] + tp["w"] + 2.0, tp["cy"]
+                        end_x, end_y = (x2 + 5.0 if kind not in ("inhibition", "binding") else x2), y2
+                        ang = math.pi
+                    pts_e = [(x1, y1), (end_x, end_y)]
                     lx, ly = (x1 + x2) / 2.0, min(sp["y"], tp["y"]) - 8.0
+                elif is_up_edge:
+                    # Feedback/upward edge: route cleanly along right side margin
+                    x1, y1 = sp["x"] + sp["w"], sp["cy"]
+                    x2, y2 = tp["x"] + tp["w"] + 2.0, tp["cy"]
+                    ch_x = min(px + pw - 10.0, max(x1, x2) + 14.0)
+                    end_x = x2 + 5.0 if kind not in ("inhibition", "binding") else x2
+                    pts_e = [(x1, y1), (ch_x, y1), (ch_x, y2), (end_x, y2)]
+                    ang = math.pi
+                    lx, ly = ch_x - 4.0, (y1 + y2) / 2.0
                 else:
                     x1, y1 = sp["cx"], sp["y"] + sp["h"]
                     x2, y2 = tp["cx"], tp["y"] - 2.0
                     end_x, end_y = x2, (y2 - 5.0 if kind not in ("inhibition", "binding") else y2)
-                    lx, ly = x1 + 8.0, (y1 + y2) / 2.0 + 3.0
+                    cy_m = (y1 + end_y) / 2.0
+                    pts_e = []
+                    for k in range(13):
+                        t = k / 12.0
+                        mt = 1.0 - t
+                        px_c = (mt**3) * x1 + 3 * (mt**2) * t * x1 + 3 * mt * (t**2) * end_x + (t**3) * end_x
+                        py_c = (mt**3) * y1 + 3 * (mt**2) * t * cy_m + 3 * mt * (t**2) * cy_m + (t**3) * end_y
+                        pts_e.append((px_c, py_c))
+                    ang = math.pi / 2.0
+                    lx, ly = (x1 + x2) / 2.0 + (8.0 if abs(dx_e) < 10.0 else 0.0), (y1 + y2) / 2.0
 
                 stroke = "#C62828" if kind == "inhibition" else ("#6A3D9A" if kind == "binding" else ("#64748B" if verif == "uncertain" else "#334155"))
                 dash_spec = "3,3" if verif == "uncertain" else ""
-                e_d = polyline_to_path_d([(x1, y1), (end_x, end_y)], dash_spec)
+                e_d = polyline_to_path_d(pts_e, dash_spec)
                 diagrams_svg.append(
                     f'      <path d="{e_d}" fill="none" stroke="{stroke}" stroke-width="1.9" stroke-linecap="round" data-source-ref="{esc(esrc)}"/>'
                 )
+                ca, sa = math.cos(ang), math.sin(ang)
                 if kind == "inhibition":
-                    if horizontal_ef:
-                        diagrams_svg.append(f'      <line x1="{x2:.1f}" y1="{y2 - 5.5:.1f}" x2="{x2:.1f}" y2="{y2 + 5.5:.1f}" stroke="{stroke}" stroke-width="2.6" stroke-linecap="round"/>')
-                    else:
-                        diagrams_svg.append(f'      <line x1="{x2 - 5.5:.1f}" y1="{y2:.1f}" x2="{x2 + 5.5:.1f}" y2="{y2:.1f}" stroke="{stroke}" stroke-width="2.6" stroke-linecap="round"/>')
+                    px_b, py_b = -sa * 5.5, ca * 5.5
+                    diagrams_svg.append(f'      <line x1="{x2 - px_b:.1f}" y1="{y2 - py_b:.1f}" x2="{x2 + px_b:.1f}" y2="{y2 + py_b:.1f}" stroke="{stroke}" stroke-width="2.6" stroke-linecap="round"/>')
                 elif kind == "binding":
                     diagrams_svg.append(f'      <circle cx="{x1:.1f}" cy="{y1:.1f}" r="3.4" fill="{stroke}" stroke="#FFFFFF" stroke-width="0.9"/>')
                     diagrams_svg.append(f'      <circle cx="{x2:.1f}" cy="{y2:.1f}" r="3.4" fill="{stroke}" stroke="#FFFFFF" stroke-width="0.9"/>')
                 elif verif == "uncertain":
-                    if horizontal_ef:
-                        diagrams_svg.append(f'      <polyline points="{x2 - 7.0:.1f},{y2 - 4.2:.1f} {x2:.1f},{y2:.1f} {x2 - 7.0:.1f},{y2 + 4.2:.1f}" fill="none" stroke="{stroke}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>')
-                    else:
-                        diagrams_svg.append(f'      <polyline points="{x2 - 4.2:.1f},{y2 - 7.0:.1f} {x2:.1f},{y2:.1f} {x2 + 4.2:.1f},{y2 - 7.0:.1f}" fill="none" stroke="{stroke}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>')
+                    bx_a, by_a = x2 - ca * 7.0, y2 - sa * 7.0
+                    px_a, py_a = -sa * 4.2, ca * 4.2
+                    diagrams_svg.append(f'      <polyline points="{bx_a + px_a:.1f},{by_a + py_a:.1f} {x2:.1f},{y2:.1f} {bx_a - px_a:.1f},{by_a - py_a:.1f}" fill="none" stroke="{stroke}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>')
                 else:
-                    if horizontal_ef:
-                        pts = f"{x2:.1f},{y2:.1f} {x2 - 8.5:.1f},{y2 - 4.2:.1f} {x2 - 6.2:.1f},{y2:.1f} {x2 - 8.5:.1f},{y2 + 4.2:.1f}"
-                    else:
-                        pts = f"{x2:.1f},{y2:.1f} {x2 - 4.2:.1f},{y2 - 8.5:.1f} {x2:.1f},{y2 - 6.2:.1f} {x2 + 4.2:.1f},{y2 - 8.5:.1f}"
-                    diagrams_svg.append(f'      <polygon points="{pts}" fill="{stroke}"/>')
+                    bx_a, by_a = x2 - ca * 8.5, y2 - sa * 8.5
+                    nx_a, ny_a = x2 - ca * 6.2, y2 - sa * 6.2
+                    px_a, py_a = -sa * 4.2, ca * 4.2
+                    pts_arr = f"{x2:.1f},{y2:.1f} {bx_a + px_a:.1f},{by_a + py_a:.1f} {nx_a:.1f},{ny_a:.1f} {bx_a - px_a:.1f},{by_a - py_a:.1f}"
+                    diagrams_svg.append(f'      <polygon points="{pts_arr}" fill="{stroke}"/>')
 
                 el_txt = str(ee.get("label", "")).strip()
                 if verif == "uncertain" and el_txt and "?" not in el_txt:
@@ -545,12 +675,10 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
                 if el_txt:
                     ew = text_visual_width(el_txt, caption_size) + 8.0
                     eh = caption_size + 4.5
-                    if horizontal_ef:
-                        rx, tx, anc = lx - ew / 2.0, lx, "middle"
-                        ry, ty_lbl = ly - eh / 2.0, ly + caption_size * 0.34
-                    else:
-                        rx, tx, anc = lx - 2.0, lx + 2.0, "start"
-                        ry, ty_lbl = ly - eh / 2.0 - 2.0, ly + 1.2
+                    rx, tx, anc = lx - ew / 2.0, lx, "middle"
+                    rx = max(inner_x, min(inner_x + inner_w - ew, rx))
+                    tx = rx + ew / 2.0
+                    ry, ty_lbl = ly - eh / 2.0, ly + caption_size * 0.34
                     edge_label_elems.append(
                         f'      <rect x="{rx:.1f}" y="{ry:.1f}" width="{ew:.1f}" height="{eh:.1f}" rx="3" '
                         f'fill="#FFFFFF" fill-opacity="0.94" stroke="#E2E8F0" stroke-width="0.6"/>'
@@ -570,6 +698,7 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
                 nsrc = ";".join(normalize_refs(en.get("source_ref")))
                 diagrams_svg.append(
                     f'      <g id="ef-{esc(nid)}" data-entity-id="{esc(nid)}" data-entity-type="{esc(etype)}" '
+                    f'data-entity-bbox="{pos["x"]:.1f},{pos["y"]:.1f},{pos["w"]:.1f},{pos["h"]:.1f}" '
                     f'data-source-ref="{esc(nsrc)}">'
                 )
                 diagrams_svg.append(
@@ -600,13 +729,16 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
             diagrams_svg.append("    </g>")
             cur_y += avail_h
 
-        # 2) Data-bound SVG micro-bar chart (dynamic left/right margin auto-sizing!)
+        # 2) Data-bound SVG micro-bar chart (compact auto-balancing + dynamic right-margin!)
         bc = panel.get("bar_chart")
+        lc = panel.get("line_chart")
+        ctbl = panel.get("comparison_table")
         kpi_cards = panel.get("kpi_cards") or []
         kpi_h_needed = 68.0 if kpi_cards else 0.0
         if isinstance(bc, dict) and bc.get("series"):
             series = bc["series"]
-            chart_h = max(118.0, avail_h - kpi_h_needed - 8.0)
+            natural_h = min(avail_h - kpi_h_needed - 8.0, 58.0 + len(series) * 42.0)
+            chart_h = max(112.0, natural_h)
             cx0 = inner_x
             cy0 = cur_y
             cw = inner_w
@@ -711,6 +843,101 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
             charts_svg.append("    </g>")
             cur_y = cy0 + chart_h + 10.0
 
+        # 2b) Data-bound SVG mini line_chart (multi-series trend/kinetics + dashed grid + error bands)
+        if isinstance(lc, dict) and lc.get("series") and lc.get("x_values"):
+            x_vals = [str(xv) for xv in lc["x_values"]]
+            l_series = lc["series"]
+            lc_h = max(126.0, min(avail_h - kpi_h_needed - 8.0, 195.0))
+            lx0, ly0, lcw = inner_x, cur_y, inner_w
+            unit_y = str(lc.get("unit", ""))
+            all_y = [float(v) + float(e) for s in l_series for v, e in zip(s.get("values", []), s.get("err", [0]*len(s.get("values", []))))]
+            all_y_lo = [float(v) - float(e) for s in l_series for v, e in zip(s.get("values", []), s.get("err", [0]*len(s.get("values", []))))]
+            y_min_l = float(lc.get("y_min", min(all_y_lo + [0.0]) if all_y_lo else 0.0))
+            y_max_l = float(lc.get("y_max", (max(all_y) * 1.15) if all_y else 1.0))
+            y_max_l = max(y_max_l, y_min_l + 1e-6)
+
+            charts_svg.append(f'    <g id="{esc(pid)}-line-chart" data-chart-type="line" data-panel="{esc(pid)}">')
+            charts_svg.append(f'      <rect x="{lx0:.1f}" y="{ly0:.1f}" width="{lcw:.1f}" height="{lc_h:.1f}" rx="8" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.1"/>')
+            ltitle = str(lc.get("title", "Time-Course / Kinetics"))
+            charts_svg.append(f'      <text id="{esc(pid)}-line-title" x="{lx0 + 10:.1f}" y="{ly0 + 18:.1f}" font-family="{esc(font_family)}" font-size="{body_size - 0.3:.1f}" font-weight="700" fill="#1E293B">{esc(ltitle)}</text>')
+
+            px_l = lx0 + 42.0
+            px_r = lx0 + lcw - 14.0
+            py_t = ly0 + 30.0
+            py_b = ly0 + lc_h - 24.0
+            pw_l = max(60.0, px_r - px_l)
+            ph_l = max(48.0, py_b - py_t)
+
+            for frac in (0.0, 0.5, 1.0):
+                gy = py_b - frac * ph_l
+                val_tick = y_min_l + frac * (y_max_l - y_min_l)
+                if frac > 0.0:
+                    gd = polyline_to_path_d([(px_l, gy), (px_r, gy)], "3,3")
+                    charts_svg.append(f'      <path d="{gd}" fill="none" stroke="#E2E8F0" stroke-width="1.0"/>')
+                charts_svg.append(f'      <text x="{px_l - 5:.1f}" y="{gy + 3:.1f}" text-anchor="end" font-family="{esc(font_family)}" font-size="{caption_size - 0.8:.1f}" fill="#64748B">{val_tick:.2g}{esc(unit_y)}</text>')
+            charts_svg.append(f'      <line x1="{px_l:.1f}" y1="{py_t:.1f}" x2="{px_l:.1f}" y2="{py_b:.1f}" stroke="#475569" stroke-width="1.1"/>')
+            charts_svg.append(f'      <line x1="{px_l:.1f}" y1="{py_b:.1f}" x2="{px_r:.1f}" y2="{py_b:.1f}" stroke="#475569" stroke-width="1.1"/>')
+
+            nx_pts = max(1, len(x_vals))
+            x_coords = [px_l + (i / max(1, nx_pts - 1)) * pw_l if nx_pts > 1 else px_l + pw_l / 2.0 for i in range(nx_pts)]
+            for xi, xv in enumerate(x_vals):
+                charts_svg.append(f'      <text x="{x_coords[xi]:.1f}" y="{py_b + 12:.1f}" text-anchor="middle" font-family="{esc(font_family)}" font-size="{caption_size - 0.8:.1f}" fill="#475569">{esc(xv)}</text>')
+
+            for si, ser in enumerate(l_series):
+                sid = str(ser.get("id", f"ls{si}"))
+                lbl = str(ser.get("label", sid))
+                grp = str(ser.get("group", lbl))
+                col = get_group_color(grp)
+                ssrc = ";".join(normalize_refs(ser.get("source_ref")))
+                vals = [float(v) for v in ser.get("values", [])]
+                errs = [float(e) for e in ser.get("err", [0.0] * len(vals))]
+                pts_l = [(x_coords[i], py_b - ((vals[i] - y_min_l) / (y_max_l - y_min_l)) * ph_l) for i in range(min(len(vals), len(x_coords)))]
+                if len(pts_l) >= 2:
+                    if any(e > 0 for e in errs):
+                        up_pts = " ".join(f"{x_coords[i]:.1f},{py_b - ((vals[i] + errs[i] - y_min_l) / (y_max_l - y_min_l)) * ph_l:.1f}" for i in range(len(pts_l)))
+                        lo_pts = " ".join(f"{x_coords[i]:.1f},{py_b - ((vals[i] - errs[i] - y_min_l) / (y_max_l - y_min_l)) * ph_l:.1f}" for i in range(len(pts_l) - 1, -1, -1))
+                        charts_svg.append(f'      <polygon points="{up_pts} {lo_pts}" fill="{esc(col)}" fill-opacity="0.16" stroke="none"/>')
+                    ld = polyline_to_path_d(pts_l, "")
+                    charts_svg.append(f'      <path id="line-{esc(sid)}" data-line-id="{esc(sid)}" data-group="{esc(grp)}" data-source-ref="{esc(ssrc)}" d="{ld}" fill="none" stroke="{esc(col)}" stroke-width="2.0" stroke-linecap="round"/>')
+                    for px_pt, py_pt in pts_l:
+                        charts_svg.append(f'      <circle cx="{px_pt:.1f}" cy="{py_pt:.1f}" r="3.2" fill="{esc(col)}" stroke="#FFFFFF" stroke-width="0.9"/>')
+                    trace_metrics.append({"panel": pid, "kind": "line_series", "id": sid, "label": lbl, "values": vals, "unit": unit_y, "source_refs": normalize_refs(ser.get("source_ref"))})
+            charts_svg.append("    </g>")
+            cur_y = ly0 + lc_h + 10.0
+
+        # 2c) Compact comparison_table inside panel
+        if isinstance(ctbl, dict) and ctbl.get("headers") and ctbl.get("rows"):
+            headers_t = [str(h) for h in ctbl["headers"]]
+            rows_t = [[str(c) for c in r] for r in ctbl["rows"]]
+            ncols_t = max(1, len(headers_t))
+            nrows_t = len(rows_t) + 1
+            row_h_t = 22.0
+            tbl_h_c = 24.0 + nrows_t * row_h_t
+            tx0, ty0, tw_c = inner_x, cur_y, inner_w
+            tsrc = ";".join(normalize_refs(ctbl.get("source_ref")))
+            tid_c = str(ctbl.get("id", f"tbl_{pid}"))
+            charts_svg.append(f'    <g id="table-{esc(tid_c)}" data-table-id="{esc(tid_c)}" data-panel="{esc(pid)}" data-source-ref="{esc(tsrc)}">')
+            charts_svg.append(f'      <rect x="{tx0:.1f}" y="{ty0:.1f}" width="{tw_c:.1f}" height="{tbl_h_c:.1f}" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>')
+            ttitle = str(ctbl.get("title", "Comparison Matrix"))
+            charts_svg.append(f'      <text x="{tx0 + 8:.1f}" y="{ty0 + 16:.1f}" font-family="{esc(font_family)}" font-size="{caption_size + 0.2:.1f}" font-weight="700" fill="#1E293B">{esc(ttitle)}</text>')
+            col_w_t = tw_c / ncols_t
+            hy_t = ty0 + 22.0
+            charts_svg.append(f'      <rect x="{tx0:.1f}" y="{hy_t:.1f}" width="{tw_c:.1f}" height="{row_h_t:.1f}" fill="{esc(hdr_fill)}"/>')
+            for ci, htxt in enumerate(headers_t):
+                hfit = wrap_text(htxt, col_w_t - 6.0, caption_size - 0.6, max_lines=1)[0]
+                charts_svg.append(f'      <text x="{tx0 + (ci + 0.5) * col_w_t:.1f}" y="{hy_t + 14.5:.1f}" text-anchor="middle" font-family="{esc(font_family)}" font-size="{caption_size - 0.6:.1f}" font-weight="700" fill="#FFFFFF">{esc(hfit)}</text>')
+            for ri, rdata in enumerate(rows_t):
+                ry_t = hy_t + (ri + 1) * row_h_t
+                if ri % 2 == 1:
+                    charts_svg.append(f'      <rect x="{tx0 + 0.5:.1f}" y="{ry_t:.1f}" width="{tw_c - 1.0:.1f}" height="{row_h_t:.1f}" fill="#F8FAFC"/>')
+                for ci in range(ncols_t):
+                    cval = wrap_text(rdata[ci] if ci < len(rdata) else "", col_w_t - 6.0, caption_size - 0.7, max_lines=1)[0]
+                    fw_c = "700" if ci == 0 else "400"
+                    charts_svg.append(f'      <text x="{tx0 + (ci + 0.5) * col_w_t:.1f}" y="{ry_t + 14.5:.1f}" text-anchor="middle" font-family="{esc(font_family)}" font-size="{caption_size - 0.7:.1f}" font-weight="{fw_c}" fill="#1E293B">{esc(cval)}</text>')
+            charts_svg.append("    </g>")
+            trace_metrics.append({"panel": pid, "kind": "comparison_table", "id": tid_c, "rows": len(rows_t), "source_refs": normalize_refs(ctbl.get("source_ref"))})
+            cur_y = ty0 + tbl_h_c + 10.0
+
         # 3) KPI callout cards (with wrapped label/note and adaptive value font size)
         if kpi_cards:
             k_cnt = len(kpi_cards)
@@ -769,7 +996,7 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
 
         # 5) Concise takeaway bullets
         if bullets:
-            is_takeaway_only = (not ef) and (not bc)
+            is_takeaway_only = (not ef) and (not bc) and (not lc) and (not ctbl)
             if is_takeaway_only:
                 card_y = cur_y + 6.0
                 card_gap = 8.0
@@ -815,7 +1042,7 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
         })
 
     # Narrative flow chevron connectors
-    if layout == "horizontal_4panel" and len(panel_rects) >= 2:
+    if layout in {"horizontal_4panel", "horizontal_3panel"} and len(panel_rects) >= 2:
         for i in range(len(panel_rects) - 1):
             r1, r2 = panel_rects[i], panel_rects[i + 1]
             cx = (r1["x"] + r1["w"] + r2["x"]) / 2.0

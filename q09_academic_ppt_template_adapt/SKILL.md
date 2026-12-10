@@ -49,7 +49,7 @@ Review `/app/output/template_contract.json` for:
 - Exact slide dimensions & aspect ratio (`16:9` vs `4:3`)
 - Master & theme SHA-256 fingerprints
 - Theme palette + WCAG 2.1 contrast scores against `lt1`
-- Available SlideLayouts and placeholder bounding boxes
+- Available SlideLayouts, placeholder bounding boxes, and detected `master_decorations` (logos/banners automatically avoided by `safe_content_box_emu`)
 
 ### Phase 2: Adapt Deck or Structured Content onto Target Template
 Consult `$SKILL_DIR/references/typography_and_layout_rules.json`:

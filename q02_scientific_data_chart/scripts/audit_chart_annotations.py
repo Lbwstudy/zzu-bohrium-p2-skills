@@ -155,7 +155,15 @@ def main() -> int:
     legend_by_panel: dict[str, set[str]] = {}
     text_boxes: list[tuple[float, float, float, float, str]] = []
 
-    for el in root.iter():
+    def _parse_translate(tf_str: str) -> tuple[float, float]:
+        m = re.search(r"translate\(\s*([+-]?[0-9.eE+-]+)(?:[\s,]+([+-]?[0-9.eE+-]+))?\s*\)", tf_str or "")
+        if not m:
+            return 0.0, 0.0
+        return float(m.group(1)), float(m.group(2) or 0.0)
+
+    def _walk_svg(el: ET.Element, acc_tx: float = 0.0, acc_ty: float = 0.0) -> None:
+        dx, dy = _parse_translate(el.attrib.get("transform", ""))
+        cur_tx, cur_ty = acc_tx + dx, acc_ty + dy
         ln = local_name(el)
         eid = el.attrib.get("id", "")
         if ln == "path" and eid and GLYPH_ID_PAT.match(eid):
@@ -166,21 +174,26 @@ def main() -> int:
             ff = (el.attrib.get("font-family", "") + " " + el.attrib.get("style", "")).lower()
             if has_cjk(txt) and not any(h in ff for h in CJK_FONT_HINTS):
                 cjk_missing_font.append(eid or txt[:20])
-            # Lightweight overlap check for explicit x/y text coordinates
-            tx = parse_number(el.attrib.get("x"))
-            ty = parse_number(el.attrib.get("y"))
+            tx = parse_number(el.attrib.get("x")) or 0.0
+            ty = parse_number(el.attrib.get("y")) or 0.0
             fs_raw = el.attrib.get("font-size", "8")
             fs_m = re.match(r"([0-9.]+)", fs_raw)
             fs_px = float(fs_m.group(1)) if fs_m else 8.0
-            if tx is not None and ty is not None and txt:
+            if txt and ("rotate(" not in el.attrib.get("transform", "")):
+                abs_x = cur_tx + tx
+                abs_y = cur_ty + ty
                 w_est = max(fs_px, len(txt) * fs_px * 0.52)
-                text_boxes.append((tx, ty - fs_px, tx + w_est, ty, txt[:24]))
+                text_boxes.append((abs_x, abs_y - fs_px, abs_x + w_est, abs_y, txt[:24]))
         if eid.startswith("prim-"):
             dom_primitives[eid] = el
         if el.attrib.get("data-legend-series") is not None:
             pid = eid.removeprefix("panel-").removesuffix("-legend")
             items = {s.strip() for s in el.attrib["data-legend-series"].split(",") if s.strip()}
             legend_by_panel[pid] = items
+        for ch in el:
+            _walk_svg(ch, cur_tx, cur_ty)
+
+    _walk_svg(root)
 
     if not all_texts:
         issues.append({"code": "NO_EDITABLE_TEXT", "message": "No selectable <text> elements found in SVG."})
@@ -218,7 +231,7 @@ def main() -> int:
     for pan in mapping.get("panels", []):
         pid = pan["panel_id"]
         y_lbl_txt = str(pan.get("y_label", ""))
-        has_unit = bool(pan.get("y_unit")) or ("(" in y_lbl_txt and ")" in y_lbl_txt) or ("[" in y_lbl_txt and "]" in y_lbl_txt) or (pan.get("type") in ("volcano", "survival", "heatmap"))
+        has_unit = bool(pan.get("y_unit")) or ("(" in y_lbl_txt and ")" in y_lbl_txt) or ("[" in y_lbl_txt and "]" in y_lbl_txt) or (pan.get("type") in ("volcano", "survival", "heatmap", "roc", "forest"))
         if not has_unit:
             warnings.append({"code": "MISSING_Y_UNIT", "panel": pid, "y_label": y_lbl_txt})
         et = pan.get("error_type")
@@ -265,7 +278,7 @@ def main() -> int:
             row_cache[cache_key] = load_rows_by_num(fp, sheet=sh) if fp else {}
         tbl = row_cache[cache_key]
         agg_mode = str(prim.get("aggregation", "mean"))
-        if tbl and prim.get("source_rows") and agg_mode != "kaplan_meier":
+        if tbl and prim.get("source_rows") and agg_mode not in ("kaplan_meier", "roc_auc", "series"):
             raw_vals: list[float] = []
             col_name = prim.get("source_col") or prim.get("y_col")
             for rn in prim["source_rows"]:

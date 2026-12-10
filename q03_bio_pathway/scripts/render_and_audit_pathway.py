@@ -218,6 +218,71 @@ def audit_pathway_svg(svg_path: Path) -> dict[str, Any]:
     if label_node_overlaps:
         errors.append({"code": "LABEL_NODE_OVERLAP", "pairs": label_node_overlaps})
 
+    # Edge-node crossing check (interior points of edge path should not slice through non-endpoint nodes)
+    def _sample_svg_path_pts(d_str: str) -> list[tuple[float, float]]:
+        pts_out: list[tuple[float, float]] = []
+        toks = re.findall(r"[MLC]|[-+]?\d*\.?\d+", d_str or "")
+        i = 0
+        cmd = ""
+        cur = (0.0, 0.0)
+        while i < len(toks):
+            if toks[i] in ("M", "L", "C"):
+                cmd = toks[i]
+                i += 1
+                continue
+            if cmd in ("M", "L") and i + 1 < len(toks):
+                nx, ny = float(toks[i]), float(toks[i + 1])
+                if cmd == "L":
+                    for k in range(1, 7):
+                        t = k / 6.0
+                        pts_out.append((cur[0] + (nx - cur[0]) * t, cur[1] + (ny - cur[1]) * t))
+                else:
+                    pts_out.append((nx, ny))
+                cur = (nx, ny)
+                i += 2
+            elif cmd == "C" and i + 5 < len(toks):
+                x1, y1, x2, y2, x3, y3 = (float(toks[i + k]) for k in range(6))
+                for k in range(1, 13):
+                    t = k / 12.0
+                    mt = 1.0 - t
+                    pts_out.append((
+                        (mt**3) * cur[0] + 3 * (mt**2) * t * x1 + 3 * mt * (t**2) * x2 + (t**3) * x3,
+                        (mt**3) * cur[1] + 3 * (mt**2) * t * y1 + 3 * mt * (t**2) * y2 + (t**3) * y3,
+                    ))
+                cur = (x3, y3)
+                i += 6
+            else:
+                i += 1
+        return pts_out
+
+    edge_node_crossings: list[dict[str, Any]] = []
+    bb_map = {nid: bb for nid, bb in node_bboxes}
+    for el in root.iter():
+        eid = el.attrib.get("data-edge-id")
+        if not eid:
+            continue
+        src_id = el.attrib.get("data-source", "")
+        tgt_id = el.attrib.get("data-target", "")
+        p_el = next((c for c in el.iter() if local_name(c) == "path" and c.attrib.get("id", "").endswith("-path")), None)
+        if p_el is None:
+            continue
+        pts = _sample_svg_path_pts(p_el.attrib.get("d", ""))
+        if len(pts) < 5:
+            continue
+        trim_k = max(1, len(pts) // 8)
+        interior = pts[trim_k:-trim_k]
+        hit_nodes: set[str] = set()
+        for px, py in interior:
+            for nid, (bx, by, bw, bh) in bb_map.items():
+                if nid in (src_id, tgt_id):
+                    continue
+                if bx + 2.0 <= px <= bx + bw - 2.0 and by + 2.0 <= py <= by + bh - 2.0:
+                    hit_nodes.add(nid)
+        if hit_nodes:
+            edge_node_crossings.append({"edge_id": eid, "crossed_nodes": sorted(hit_nodes)})
+    if edge_node_crossings:
+        errors.append({"code": "EDGE_NODE_CROSSING", "crossings": edge_node_crossings})
+
     if texts_missing_font_family > 0:
         warnings.append({"code": "EXPLICIT_FONT_FAMILY_MISSING", "count": texts_missing_font_family})
 
@@ -289,6 +354,7 @@ def audit_pathway_svg(svg_path: Path) -> dict[str, Any]:
             "inhibition_tbar_ok": len(inhibition_marker_violations) == 0,
             "edge_label_pill_count": len(edge_label_pills),
             "label_node_overlap_count": len(label_node_overlaps),
+            "edge_node_crossing_count": len(edge_node_crossings),
             "legend_synced": not (missing_leg_ent or missing_leg_int or (has_data_values and not has_colorbar)),
             "has_expression_colorbar": has_colorbar,
         },

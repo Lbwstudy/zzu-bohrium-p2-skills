@@ -117,37 +117,20 @@ def load_xlsx_rows(path: Path, sheet_name: str | None = None) -> tuple[list[str]
         return headers, rows
 
 
-def load_table(source_path: Path, sheet: str | None = None) -> tuple[list[str], list[dict[str, Any]]]:
-    ext = source_path.suffix.lower()
-    if ext in (".csv", ".tsv", ".txt"):
-        delim = "\t" if ext == ".tsv" else ","
-        with source_path.open("r", encoding="utf-8-sig", newline="") as fh:
-            sample = fh.read(2048)
-            fh.seek(0)
-            if ext == ".txt" and "\t" in sample and "," not in sample:
-                delim = "\t"
-            reader = csv.DictReader(fh, delimiter=delim)
-            headers = list(reader.fieldnames or [])
-            rows = []
-            for idx, row in enumerate(reader, start=2):
-                item: dict[str, Any] = {k: (v.strip() if isinstance(v, str) else v) for k, v in row.items() if k is not None}
-                item["_row_num"] = idx
-                rows.append(item)
-            return headers, rows
-    if ext == ".json":
-        data = load_json(source_path)
-        records = data if isinstance(data, list) else (data.get("rows") or data.get("data") or [])
-        headers = list(records[0].keys()) if records and isinstance(records[0], dict) else []
-        rows = []
-        for idx, rec in enumerate(records, start=1):
-            if isinstance(rec, dict):
-                item = dict(rec)
-                item["_row_num"] = idx
-                rows.append(item)
-        return headers, rows
-    if ext in (".xlsx", ".xlsm"):
-        return load_xlsx_rows(source_path, sheet)
-    raise ValueError(f"Unsupported tabular format: {source_path}")
+def load_table(source_path: Path, sheet: str | None = None, header_row: int | None = None) -> tuple[list[str], list[dict[str, Any]]]:
+    """Canonical multi-sheet & banner-aware table loader shared with inspect_data_table."""
+    script_dir = str(Path(__file__).resolve().parent)
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+    from inspect_data_table import load_table_file
+
+    tbl = load_table_file(source_path, sheet=sheet, header_row=header_row)
+    rows: list[dict[str, Any]] = []
+    for rn, rec in zip(tbl["row_numbers_1based"], tbl["rows"]):
+        item = dict(rec)
+        item["_row_num"] = rn
+        rows.append(item)
+    return list(tbl["columns"]), rows
 
 
 def resolve_source_path(source_str: str, base_dirs: list[Path]) -> Path:
@@ -402,10 +385,11 @@ def render_native_svg(
 
         src_rel = str(pan["source"])
         sheet = pan.get("sheet")
+        hdr_row = pan.get("header_row")
         src_path = resolve_source_path(src_rel, base_dirs)
         ckey = (str(src_path), str(sheet) if sheet else None)
         if ckey not in table_cache:
-            table_cache[ckey] = load_table(src_path, sheet)
+            table_cache[ckey] = load_table(src_path, sheet, int(hdr_row) if hdr_row else None)
         headers, all_rows = table_cache[ckey]
         rows = filter_rows(all_rows, pan.get("filter"))
 
@@ -461,9 +445,14 @@ def render_native_svg(
             for tv in yt:
                 ty = py0 + ph - ((tv - y_min) / max(1e-9, y_max - y_min)) * ph
                 if preset.get("show_y_grid", True):
+                    segs = []
+                    gx_c = px0
+                    while gx_c < px0 + pw - 0.5:
+                        gx_e = min(px0 + pw, gx_c + 3.0)
+                        segs.append(f"M {gx_c:.1f},{ty:.1f} L {gx_e:.1f},{ty:.1f}")
+                        gx_c += 6.0
                     svg.append(
-                        f'      <line x1="{px0:.1f}" y1="{ty:.1f}" x2="{px0 + pw:.1f}" y2="{ty:.1f}" '
-                        f'stroke="{grid_col}" stroke-width="{lw_grid:.2f}" stroke-dasharray="2,2"/>'
+                        f'      <path d="{" ".join(segs)}" fill="none" stroke="{grid_col}" stroke-width="{lw_grid:.2f}"/>'
                     )
                 svg.append(f'      <line x1="{px0 - 4:.1f}" y1="{ty:.1f}" x2="{px0:.1f}" y2="{ty:.1f}" stroke="{axis_col}" stroke-width="{lw_axis:.2f}"/>')
                 svg.append(
@@ -476,17 +465,26 @@ def render_native_svg(
             if not preset.get("despine_top_right", True):
                 svg.append(f'      <line x1="{px0:.1f}" y1="{py0:.1f}" x2="{px0 + pw:.1f}" y2="{py0:.1f}" stroke="{axis_col}" stroke-width="{lw_axis:.2f}"/>')
                 svg.append(f'      <line x1="{px0 + pw:.1f}" y1="{py0:.1f}" x2="{px0 + pw:.1f}" y2="{py0 + ph:.1f}" stroke="{axis_col}" stroke-width="{lw_axis:.2f}"/>')
+            rotate_x = any(len(tlab) > 10 for _, tlab in x_ticks)
             for tx, tlab in x_ticks:
                 svg.append(f'      <line x1="{tx:.1f}" y1="{py0 + ph:.1f}" x2="{tx:.1f}" y2="{py0 + ph + 4:.1f}" stroke="{axis_col}" stroke-width="{lw_axis:.2f}"/>')
-                svg.append(
-                    f'      <text x="{tx:.1f}" y="{py0 + ph + 4 + fs_tick * 1.15:.1f}" text-anchor="middle" '
-                    f'font-family="{xml_escape(font_family)}" font-size="{fs_tick:.1f}" fill="{text_col}">{xml_escape(tlab)}</text>'
-                )
+                if rotate_x:
+                    ty_lbl = py0 + ph + 8.0 + fs_tick * 0.6
+                    svg.append(
+                        f'      <text x="{tx:.1f}" y="{ty_lbl:.1f}" text-anchor="end" transform="rotate(-30 {tx:.1f} {ty_lbl:.1f})" '
+                        f'font-family="{xml_escape(font_family)}" font-size="{fs_tick:.1f}" fill="{text_col}">{xml_escape(tlab)}</text>'
+                    )
+                else:
+                    svg.append(
+                        f'      <text x="{tx:.1f}" y="{py0 + ph + 4 + fs_tick * 1.15:.1f}" text-anchor="middle" '
+                        f'font-family="{xml_escape(font_family)}" font-size="{fs_tick:.1f}" fill="{text_col}">{xml_escape(tlab)}</text>'
+                    )
             # Axis labels with units
             xl = format_axis_label(str(pan.get("x_label", x_col)), str(pan.get("x_unit", "")))
             yl = format_axis_label(str(pan.get("y_label", y_col)), str(pan.get("y_unit", "")))
+            xl_y = py0 + ph + (52.0 if rotate_x else 42.0)
             svg.append(
-                f'      <text id="panel-{xml_escape(pid)}-xlabel" x="{px0 + pw / 2.0:.1f}" y="{py0 + ph + 42.0:.1f}" text-anchor="middle" '
+                f'      <text id="panel-{xml_escape(pid)}-xlabel" x="{px0 + pw / 2.0:.1f}" y="{xl_y:.1f}" text-anchor="middle" '
                 f'font-family="{xml_escape(font_family)}" font-size="{fs_axis:.1f}" font-weight="600" fill="{text_col}">{xml_escape(xl)}</text>'
             )
             svg.append(

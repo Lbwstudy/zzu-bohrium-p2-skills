@@ -69,7 +69,7 @@ Check `references/annotation_checklist.md` and record:
 
 ### Phase 2: Author Declarative Chart Spec (`/app/work/chart_spec.json`)
 Follow `$SKILL_DIR/examples/minimal_chart_spec.json` (`[EXAMPLE ONLY]`) and pick a preset from `$SKILL_DIR/references/journal_styles.json` (`Nature`, `Science`, `Cell`, `IEEE`, `Academic_CJK`).
-- **11 supported panel types**: `bar`, `grouped_bar`, `stacked_bar`, `line` (`error_style`: `bar` or `band`), `scatter` (`trendline: true`), `box`, `violin`, `paired` (`pair_col`), `volcano` (`fc_thresh`, `p_thresh`, `label_col`), `survival` (`event_col`), `heatmap` (`colormap`, `annotate_cells`).
+- **14 supported panel types**: `bar`, `grouped_bar`, `stacked_bar`, `line` (`error_style`: `bar` or `band`), `scatter` (`trendline: true`), `box`, `violin`, `paired` (`pair_col`), `volcano` (`fc_thresh`, `p_thresh`, `label_col`), `survival` (`event_col`), `heatmap` (`colormap`, `annotate_cells`), `forest` (`ci_low_col`, `ci_high_col`, `null_value`), `roc` (auto-AUC), `dual_axis` (`y2`, `y2_label`, `y2_unit`).
 - **Multi-sheet & Wide-table options per panel**: `"sheet": "Fig3a"`, `"header_row": 3`, `"wide_columns": ["WT", "KO_1", "KO_2"]`, `"id_col": "Gene"`, `"y_err_col": "SD"`, `"n_col": "n"`, `"show_points": true`, `"grid_pos": [row, col, rowspan, colspan]`.
 
 ### Phase 3A: Render Source-Bound Editable SVG + Bidirectional Mapping + PDF/PNG
@@ -147,10 +147,10 @@ Automatically emits both `/app/output/result.json` (preserving `case_id` and eve
 
 - `scripts/probe_env_and_case.py`: Environment, font, renderer, and Harbor input/contract probe.
 - `scripts/inspect_data_table.py`: Canonical multi-sheet CSV/TSV/XLSX/JSON/MD loader & profiler with banner-header detection and wide/long/volcano/survival layout classification.
-- `scripts/mpl_chart_engine.py`: Publication-grade Matplotlib editable-SVG engine (11 chart types, `svg.fonttype='none'`, DOM provenance post-pass) & importable custom-plot helper.
-- `scripts/render_chart.py`: Dual-engine (`matplotlib` + pure-SVG fallback) multi-panel CLI renderer emitting bidirectional `source_mapping.json` and SVG/PDF/PNG.
+- `scripts/mpl_chart_engine.py`: V3 Publication-grade Matplotlib editable-SVG engine (14 chart types incl. `forest`, `roc`, `dual_axis`, dynamic multi-panel layout & wrapped caption, luminance-aware heatmap contrast, x-interval significance brackets, 2D volcano label repel, `svg.fonttype='none'`, DOM provenance post-pass) & importable custom-plot helper.
+- `scripts/render_chart.py`: Dual-engine (`matplotlib` + pure-SVG fallback) multi-panel CLI renderer sharing `inspect_data_table.load_table_file()`, explicit dashed subpaths, and auto-rotated long x-ticks, emitting bidirectional `source_mapping.json` and SVG/PDF/PNG.
 - `scripts/restyle_or_edit_svg.py`: Universal source-preserving SVG restyler & label patcher for own or third-party SVGs with `geometry_sha256` invariance proof and direct PDF/PNG re-export.
-- `scripts/audit_chart_annotations.py`: Independent multi-sheet raw-table numerical recomputation + annotation/entity/outlined-text/geometry-invariance/PNG-DPI auditor.
+- `scripts/audit_chart_annotations.py`: Independent multi-sheet raw-table numerical recomputation + transform-aware text-overlap, annotation/entity/outlined-text/geometry-invariance/PNG-DPI auditor.
 - `scripts/build_result_json.py`: Harbor `result.json` + Markdown `chart_provenance_report.md` builder preserving `case_id` and all `output_contract` fields.
 - `references/journal_styles.json` & `references/annotation_checklist.md`: Reusable Nature/Science/Cell/IEEE/Academic_CJK presets & 6-checkpoint checklist.
 - `examples/minimal_data.csv` & `examples/minimal_chart_spec.json`: `[EXAMPLE ONLY]` synthetic demo dataset & multi-panel spec.

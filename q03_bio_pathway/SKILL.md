@@ -72,6 +72,14 @@ Verify these 6 biological checklist rules before compiling:
 5. **Data Encoding & Colorbar Sync**: If source tables supply expression values (`log2FC` / z-score), enable `data_encoding` and populate `data_value` + `sig` directly from the real data table (or pass `--data-csv`).
 6. **Traceability**: Populate `source_ref` on every node and edge.
 
+### Phase 2B: Pre-Render Biological IR Logic & Nomenclature Gate
+Validate `pathway_ir.json` BEFORE rendering to catch dangling edges, misplaced receptors/genes, contradictory polarities, or human/rodent gene casing mismatches:
+```bash
+python3 "$SKILL_DIR/scripts/audit_pathway_ir.py" \
+  --ir /app/work/pathway_ir.json \
+  --out /app/work/ir_audit.json
+```
+
 ### Phase 3A: Compile 6-Layer Editable Biological Pathway SVG (Generate Mode)
 ```bash
 python3 "$SKILL_DIR/scripts/pathway_ir_to_svg.py" \
@@ -146,9 +154,10 @@ python3 "$SKILL_DIR/scripts/build_result_json.py" \
 ## 4. Bundled Resources
 
 - `scripts/probe_env_and_case.py`: Environment, CJK/Latin font (`fc-list`), backend, table, and Harbor case/contract inspector.
-- `scripts/pathway_ir_to_svg.py`: SBGN-aligned V3 compartment/membrane pathway IR → 6-layer editable SVG compiler (explicit per-element sans-serif/CJK `font-family`, universal explicit dashed subpaths & vector endpoints for PyMuPDF/librsvg parity, shared-port spreading, collision-free edge label pills, wrapping auto-bilingual legend, schema alias normalization, `--data-csv` live expression binding) + `traceability_map.json`.
-- `scripts/svg_source_edit.py`: Universal source-preserving SVG DOM patcher (ID-based ops + ID-less `--text-replace`/`--color-map`, `geometry_sha256` proof, `sync_legend`, `change_records.json`).
-- `scripts/render_and_audit_pathway.py`: Multi-backend exporter + biological/geometric auditor (`GENE_ITALIC_CHECK`, `RECEPTOR_MEMBRANE_CHECK`, `INHIBITION_TBAR_CHECK`, `LABEL_NODE_OVERLAP`, `LEGEND_SYNC_CHECK`, `LEGEND_OVERFLOW`, `NODE_OVERLAP`, PNG non-blank verification).
+- `scripts/audit_pathway_ir.py`: V4 Pre-render biological IR logic, compartment topology, polarity consistency, and species-aware gene nomenclature auditor.
+- `scripts/pathway_ir_to_svg.py`: SBGN-aligned V4 compartment/membrane pathway IR → 6-layer editable SVG compiler (obstacle-aware edge routing avoiding non-endpoint nodes, explicit per-element sans-serif/CJK `font-family`, universal explicit dashed subpaths & vector endpoints for PyMuPDF/librsvg parity, shared-port spreading, collision-free edge label pills, wrapping auto-bilingual legend, schema alias normalization, `--data-csv` live expression binding) + `traceability_map.json`.
+- `scripts/svg_source_edit.py`: Universal source-preserving SVG DOM patcher (V4 `add_edge` & `sync_legend` with explicit `font-family`, dashed subpaths, and tangent-aware vector T-bar/arrow glyphs, ID-less `--text-replace`/`--color-map`, `geometry_sha256` proof, `change_records.json`).
+- `scripts/render_and_audit_pathway.py`: Multi-backend exporter + biological/geometric auditor (`EDGE_NODE_CROSSING`, `GENE_ITALIC_CHECK`, `RECEPTOR_MEMBRANE_CHECK`, `INHIBITION_TBAR_CHECK`, `LABEL_NODE_OVERLAP`, `LEGEND_SYNC_CHECK`, `LEGEND_OVERFLOW`, `NODE_OVERLAP`, PNG non-blank verification).
 - `scripts/build_result_json.py`: Harbor `result.json` + Markdown `pathway_provenance_report.md` assembler preserving `case_id` and all `output_contract` fields.
 - `references/sbgn_pathway_styles.json`: Nature/Cell/Science/Academic_CJK presets, compartment styles, 8 SBGN entity shapes, 11 interaction styles, and diverging expression colormap.
 - `references/bio_nomenclature_rules.md`: Species-aware gene/protein typography, transmembrane docking, interaction polarity, and uncertainty rules.

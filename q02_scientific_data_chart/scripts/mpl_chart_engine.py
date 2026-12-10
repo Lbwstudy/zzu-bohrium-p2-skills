@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import math
 import statistics
+import textwrap
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
@@ -254,6 +255,13 @@ def _add_jitter(n: int, spread: float, seed_key: str) -> list[float]:
     return offsets
 
 
+def _contrast_text_from_rgba(rgba: tuple[float, float, float, float]) -> str:
+    """Compute perceptual luminance of an RGBA colormap sample for WCAG-readable text."""
+    r, g, b = rgba[0], rgba[1], rgba[2]
+    lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    return "#FFFFFF" if lum < 0.48 else "#111827"
+
+
 def _draw_sig_brackets(
     ax: Any,
     sigs: list[dict[str, Any]],
@@ -263,14 +271,15 @@ def _draw_sig_brackets(
     lw_sig: float,
     text_col: str,
 ) -> float:
-    """Draw non-overlapping significance brackets strictly above max(value + error)."""
+    """Draw non-overlapping significance brackets using per-x-interval height tracking."""
     if not sigs:
         return y_top_init
     ymin, ymax = ax.get_ylim()
     span = max(1e-6, ymax - ymin)
     step = span * 0.085
-    cur_top = max(y_top_init, ymax * 0.92 if y_top_init <= 0 else y_top_init)
-    for idx, sb in enumerate(sigs):
+    placed_spans: list[tuple[float, float, float]] = []
+    max_bracket_y = y_top_init
+    for sb in sigs:
         xg = str(sb.get("x_group", ""))
         g1 = str(sb.get("group1", ""))
         g2 = str(sb.get("group2", ""))
@@ -281,14 +290,21 @@ def _draw_sig_brackets(
             continue
         x1, y1 = p1
         x2, y2 = p2
-        by = max(y1, y2, cur_top) + step * (0.45 if idx == 0 else 0.78)
+        x_lo, x_hi = min(x1, x2), max(x1, x2)
+        local_floor = max(y1, y2)
+        for sx0, sx1, sy_top in placed_spans:
+            if not (x_hi < sx0 - 0.12 or x_lo > sx1 + 0.12):
+                local_floor = max(local_floor, sy_top)
+        by = local_floor + step * 0.55
         tick_h = span * 0.022
         ax.plot([x1, x1, x2, x2], [by - tick_h, by, by, by - tick_h], color=text_col, lw=lw_sig, clip_on=False)
         ax.text((x1 + x2) / 2.0, by + span * 0.012, lbl, ha="center", va="bottom", fontsize=fs_sig, color=text_col, fontweight="bold")
-        cur_top = by + step * 0.45
-    if cur_top + step * 0.5 > ymax:
-        ax.set_ylim(ymin, cur_top + step * 0.65)
-    return cur_top
+        top_here = by + step * 0.45
+        placed_spans.append((x_lo, x_hi, top_here))
+        max_bracket_y = max(max_bracket_y, top_here)
+    if max_bracket_y + step * 0.5 > ymax:
+        ax.set_ylim(ymin, max_bracket_y + step * 0.65)
+    return max_bracket_y
 
 
 def _extract_panel_records(
@@ -501,7 +517,9 @@ def render_matplotlib_spec(
                         ax.scatter(xs_p, b["vals"], s=14, color="#FFFFFF", edgecolor=axis_col, linewidths=0.6, zorder=4)
                         top_y = max(top_y, max(b["vals"]))
                     if show_values:
-                        ax.text(cx, top_y + max(0.02 * max(1.0, top_y), 0.3), f"{center:.2g}", ha="center", va="bottom", fontsize=float(fs.get("annotation", 5.8)), color=text_col)
+                        val_y = top_y + max(0.02 * max(1.0, top_y), 0.25)
+                        ax.text(cx, val_y, f"{center:.3g}", ha="center", va="bottom", fontsize=float(fs.get("annotation", 5.8)), color=text_col)
+                        top_y = val_y + max(0.06 * max(1.0, top_y), 0.5)
                     pos_map[(xv, hv)] = (cx, top_y)
                     if hv == "_single":
                         pos_map[(xv, "")] = (cx, top_y)
@@ -789,16 +807,35 @@ def render_matplotlib_spec(
             ax.axvline(fc_thresh, color=axis_col, linestyle="--", linewidth=0.7, alpha=0.75)
             ax.axvline(-fc_thresh, color=axis_col, linestyle="--", linewidth=0.7, alpha=0.75)
             ax.axhline(neg_log_thresh, color=axis_col, linestyle="--", linewidth=0.7, alpha=0.75)
-            ax.margins(x=0.18, y=0.14)
+            ax.margins(x=0.28, y=0.14)
             pts_for_label.sort(reverse=True)
             placed: list[tuple[float, float]] = []
+            x_span_v = max(1e-6, ax.get_xlim()[1] - ax.get_xlim()[0])
+            y_span_v = max(1e-6, ax.get_ylim()[1] - ax.get_ylim()[0])
+            cands_off = [
+                (0.03, 0.03), (0.03, 0.09), (0.03, -0.07),
+                (0.09, 0.05), (0.09, 0.12), (0.03, 0.16), (0.03, -0.14),
+            ]
             for _, fc_v, nlp_v, gname in pts_for_label[:top_n_labels]:
-                dy = 0.0
-                for px, py in placed:
-                    if abs(px - fc_v) < 0.75 and abs(py - (nlp_v + dy)) < 0.45:
-                        dy += 0.45
-                ax.annotate(gname, xy=(fc_v, nlp_v), xytext=(fc_v + (0.14 if fc_v >= 0 else -0.14), nlp_v + dy + 0.08), ha="left" if fc_v >= 0 else "right", fontsize=float(fs.get("annotation", 5.8)), color=text_col, arrowprops=dict(arrowstyle="-", color="#6B7280", lw=0.45))
-                placed.append((fc_v, nlp_v + dy))
+                sgn = 1.0 if fc_v >= 0 else -1.0
+                best_pt = (fc_v + sgn * 0.04 * x_span_v, nlp_v + 0.03 * y_span_v)
+                best_hits = 999
+                for dx_f, dy_f in cands_off:
+                    tx_c = fc_v + sgn * dx_f * x_span_v
+                    ty_c = nlp_v + dy_f * y_span_v
+                    hits = sum(1 for px, py in placed if abs(px - tx_c) < 0.13 * x_span_v and abs(py - ty_c) < 0.075 * y_span_v)
+                    if hits < best_hits:
+                        best_hits = hits
+                        best_pt = (tx_c, ty_c)
+                        if hits == 0:
+                            break
+                ax.annotate(
+                    gname, xy=(fc_v, nlp_v), xytext=best_pt,
+                    ha="left" if fc_v >= 0 else "right", va="center",
+                    fontsize=float(fs.get("annotation", 5.8)), color=text_col,
+                    arrowprops=dict(arrowstyle="-", color="#6B7280", lw=0.45),
+                )
+                placed.append(best_pt)
             # Volcano plots are V-shaped: upper-center is naturally open and avoids colliding with top-left/top-right genes
             ax.legend(title=panel.get("legend_title") or "Regulation", loc=panel.get("legend_loc", "upper center"), ncol=1, fontsize=float(fs.get("legend_text", 5.8)))
 
@@ -878,7 +915,9 @@ def render_matplotlib_spec(
             ax.set_yticklabels(y_vals)
             if any(len(x) > 8 for x in x_vals):
                 plt.setp(ax.get_xticklabels(), rotation=35, ha="right")
-            vmin, vmax = float(np.nanmin(mat)), float(np.nanmax(mat))
+            finite_vals = mat[np.isfinite(mat)]
+            vmin = float(np.min(finite_vals)) if finite_vals.size else 0.0
+            vmax = float(np.max(finite_vals)) if finite_vals.size else 1.0
             for yi in range(len(y_vals)):
                 for xi in range(len(x_vals)):
                     if math.isnan(mat[yi, xi]):
@@ -889,8 +928,8 @@ def render_matplotlib_spec(
                     rect.set_gid(prim_id)
                     ax.add_patch(rect)
                     if panel.get("annotate_cells", len(x_vals) * len(y_vals) <= 64):
-                        norm_v = (v - vmin) / max(1e-9, vmax - vmin)
-                        tc = "#FFFFFF" if norm_v < 0.52 else "#111827"
+                        rgba = im.cmap(im.norm(v))
+                        tc = _contrast_text_from_rgba(rgba)
                         ax.text(xi, yi, f"{v:.2g}", ha="center", va="center", fontsize=float(fs.get("annotation", 5.6)), color=tc)
                     rlist, scol = cell_rows.get((yi, xi), ([], val_col))
                     register_prim({
@@ -901,6 +940,127 @@ def render_matplotlib_spec(
                         "source_rows": rlist, "n": len(rlist), "aggregation": "raw",
                         "value": round(v, 6), "error_type": "none", "error_value": 0.0, "is_wide": is_wide,
                     })
+
+        # -------- FOREST PLOT (95% CI HORIZONTAL) --------
+        elif ptype == "forest":
+            ci_lo_col = str(panel.get("ci_low_col", "CI_Low"))
+            ci_hi_col = str(panel.get("ci_high_col", "CI_High"))
+            null_val = float(panel.get("null_value", 0.0))
+            x_lo_all = min([null_val] + [parse_number(r.get(ci_lo_col)) or parse_number(r.get(x_col)) or null_val for r in rows])
+            x_hi_all = max([null_val] + [parse_number(r.get(ci_hi_col)) or parse_number(r.get(x_col)) or null_val for r in rows])
+            span_f = max(1e-3, x_hi_all - x_lo_all)
+            ann_x_f = x_hi_all + 0.04 * span_f
+            labels_f: list[str] = []
+            for yi_f, (r, rn) in enumerate(zip(rows, row_nums)):
+                lbl_f = str(r.get(y_col, f"Row {rn}")).strip()
+                est = parse_number(r.get(x_col))
+                lo = parse_number(r.get(ci_lo_col))
+                hi = parse_number(r.get(ci_hi_col))
+                if est is None:
+                    continue
+                lo_v = lo if lo is not None else est
+                hi_v = hi if hi is not None else est
+                labels_f.append(lbl_f)
+                yp = float(len(labels_f) - 1)
+                col = palette[yi_f % len(palette)] if not hue_col else palette[0]
+                ax.plot([lo_v, hi_v], [yp, yp], color=axis_col, linewidth=float(lw.get("error_bar", 0.85)), zorder=2)
+                prim_id = f"prim-{pid}-forest-{yi_f}"
+                sc = ax.scatter([est], [yp], marker="D", s=26, color=col, edgecolor=axis_col, linewidths=0.5, zorder=3)
+                sc.set_gid(prim_id)
+                ax.text(ann_x_f, yp, f"{est:.2f} [{lo_v:.2f}, {hi_v:.2f}]", va="center", ha="left", fontsize=float(fs.get("annotation", 5.6)), color=text_col)
+                register_prim({
+                    "primitive_id": prim_id, "panel": pid, "type": "forest_estimate",
+                    "series": lbl_f, "x_value": lbl_f, "x_col": y_col, "y_col": x_col,
+                    "source_col": x_col, "hue_col": hue_col,
+                    "source_file": src_path.name, "source_sheet": used_sheet,
+                    "source_rows": [rn], "n": 1, "aggregation": "raw",
+                    "value": round(est, 6), "error_type": "precomputed", "error_value": round((hi_v - lo_v) / 2.0, 6),
+                })
+            ax.axvline(null_val, color="#6B7280", linestyle="--", linewidth=0.8, zorder=1)
+            ax.set_yticks(range(len(labels_f)))
+            ax.set_yticklabels(labels_f)
+            ax.invert_yaxis()
+            ax.set_xlim(x_lo_all - 0.14 * span_f, x_hi_all + 0.68 * span_f)
+
+        # -------- ROC / PR CURVE WITH AUTO-AUC --------
+        elif ptype == "roc":
+            hues = [str(h) for h in (panel.get("hue_order") or (list(dict.fromkeys(str(r.get(hue_col, "")).strip() for r in rows if str(r.get(hue_col, "")).strip() != "")) if hue_col else ["Model"]))]
+            for hi, hv in enumerate(hues):
+                col = palette[hi % len(palette)]
+                pts_r: list[tuple[float, float, int]] = []
+                for r, rn in zip(rows, row_nums):
+                    if hue_col and str(r.get(hue_col, "")).strip() != hv:
+                        continue
+                    xv = parse_number(r.get(x_col))
+                    yv = parse_number(r.get(y_col))
+                    if xv is not None and yv is not None:
+                        pts_r.append((xv, yv, rn))
+                pts_r.sort(key=lambda t: (t[0], t[1]))
+                xs_r = [p[0] for p in pts_r]
+                ys_r = [p[1] for p in pts_r]
+                auc_val = 0.0
+                for k in range(1, len(xs_r)):
+                    auc_val += (xs_r[k] - xs_r[k - 1]) * (ys_r[k] + ys_r[k - 1]) * 0.5
+                prim_id = f"prim-{pid}-roc-{hi}"
+                ln = ax.plot(xs_r, ys_r, color=col, linewidth=float(lw.get("data_line", 1.3)), label=f"{hv} (AUC = {auc_val:.3f})", zorder=3)[0]
+                ln.set_gid(prim_id)
+                register_prim({
+                    "primitive_id": prim_id, "panel": pid, "type": "roc_curve",
+                    "series": hv, "x_value": "AUC", "x_col": x_col, "y_col": y_col,
+                    "source_col": y_col, "hue_col": hue_col,
+                    "source_file": src_path.name, "source_sheet": used_sheet,
+                    "source_rows": [p[2] for p in pts_r], "n": len(pts_r), "aggregation": "roc_auc",
+                    "value": round(auc_val, 6), "error_type": "none", "error_value": 0.0,
+                })
+            ax.plot([0.0, 1.0], [0.0, 1.0], color="#9CA3AF", linestyle="--", linewidth=0.75, zorder=1)
+            ax.set_xlim(-0.02, 1.02)
+            ax.set_ylim(-0.02, 1.04)
+            ax.legend(title=panel.get("legend_title") or hue_col, loc=panel.get("legend_loc", "lower right"))
+
+        # -------- DUAL-AXIS (PRIMARY Y + SECONDARY Y2) --------
+        elif ptype == "dual_axis":
+            y2_col = str(panel.get("y2", "Y2"))
+            x_vals = [str(r.get(x_col, "")).strip() for r in rows if str(r.get(x_col, "")).strip() != ""]
+            y1_vals: list[float] = []
+            y2_vals: list[float] = []
+            rns_da: list[int] = []
+            for r, rn in zip(rows, row_nums):
+                v1 = parse_number(r.get(y_col))
+                v2 = parse_number(r.get(y2_col))
+                if v1 is not None and v2 is not None:
+                    y1_vals.append(v1)
+                    y2_vals.append(v2)
+                    rns_da.append(rn)
+            x_idx = np.arange(len(y1_vals), dtype=float)
+            c1 = palette[0]
+            c2 = palette[1 % len(palette)]
+            ln1 = ax.plot(x_idx, y1_vals, marker="o", markersize=3.8, color=c1, linewidth=float(lw.get("data_line", 1.2)), label=str(panel.get("y_label", y_col)), zorder=3)[0]
+            ln1.set_gid(f"prim-{pid}-da-y1")
+            ax.tick_params(axis="y", colors=c1)
+            ax.yaxis.label.set_color(c1)
+            ax2 = ax.twinx()
+            ax2.spines["top"].set_visible(False)
+            ax2.spines["right"].set_color(c2)
+            ln2 = ax2.plot(x_idx, y2_vals, marker="s", markersize=3.6, linestyle="--", color=c2, linewidth=float(lw.get("data_line", 1.2)), label=str(panel.get("y2_label", y2_col)), zorder=3)[0]
+            ln2.set_gid(f"prim-{pid}-da-y2")
+            ax2.set_ylabel(_axis_title(str(panel.get("y2_label", y2_col)), str(panel.get("y2_unit", ""))), color=c2, fontsize=float(fs.get("axis_label", 7.0)))
+            ax2.tick_params(axis="y", colors=c2, labelsize=float(fs.get("tick_label", 6.0)))
+            ax.set_xticks(x_idx)
+            ax.set_xticklabels(x_vals[: len(x_idx)])
+            lines_da = [ln1, ln2]
+            ax.legend(lines_da, [l.get_label() for l in lines_da], loc=panel.get("legend_loc", "upper left"))
+            register_prim({
+                "primitive_id": f"prim-{pid}-da-y1", "panel": pid, "type": "dual_axis_y1",
+                "series": y_col, "x_value": "series", "x_col": x_col, "y_col": y_col, "source_col": y_col,
+                "source_file": src_path.name, "source_sheet": used_sheet, "source_rows": rns_da,
+                "n": len(y1_vals), "aggregation": "series", "value": round(y1_vals[-1] if y1_vals else 0.0, 6), "error_type": "none", "error_value": 0.0,
+            })
+            register_prim({
+                "primitive_id": f"prim-{pid}-da-y2", "panel": pid, "type": "dual_axis_y2",
+                "series": y2_col, "x_value": "series", "x_col": x_col, "y_col": y2_col, "source_col": y2_col,
+                "source_file": src_path.name, "source_sheet": used_sheet, "source_rows": rns_da,
+                "n": len(y2_vals), "aggregation": "series", "value": round(y2_vals[-1] if y2_vals else 0.0, 6), "error_type": "none", "error_value": 0.0,
+            })
 
         # -------- COMMON AXIS / TITLE / SIGNIFICANCE / PANEL LABEL --------
         if panel.get("x_scale") == "log":
@@ -948,18 +1108,31 @@ def render_matplotlib_spec(
 
     title_str = str(spec.get("title", "")).strip()
     caption_str = str(spec.get("caption", "")).strip()
-    if title_str:
-        top_margin = 0.79 if n_rows == 1 else 0.87
-    else:
-        top_margin = 0.90 if n_rows == 1 else 0.93
-    bottom_margin = 0.16 if caption_str else 0.13
     has_hm = any(str(p.get("type", "")).lower() == "heatmap" for p in panels)
-    right_margin = 0.93 if has_hm else 0.97
-    fig.subplots_adjust(left=0.09, right=right_margin, top=top_margin, bottom=bottom_margin)
+    has_da = any(str(p.get("type", "")).lower() == "dual_axis" for p in panels)
+    has_forest = any(str(p.get("type", "")).lower() == "forest" for p in panels)
+    if title_str:
+        top_margin = 0.79 if n_rows == 1 else 0.88
+    else:
+        top_margin = 0.90 if n_rows == 1 else 0.94
+    wrapped_cap = textwrap.fill(caption_str, width=max(70, int(width_mm * 0.72))) if caption_str else ""
+    cap_lines = wrapped_cap.count("\n") + 1 if wrapped_cap else 0
+    bottom_margin = min(0.24, 0.12 + cap_lines * 0.032) if wrapped_cap else 0.12
+    left_margin = 0.15 if has_forest else 0.09
+    right_margin = 0.91 if (has_hm or has_da) else 0.97
+    wspace_val = (0.72 if has_forest else 0.38) if n_cols > 1 else 0.25
+    gs.update(
+        left=left_margin,
+        right=right_margin,
+        top=top_margin,
+        bottom=bottom_margin,
+        wspace=float(layout.get("wspace", wspace_val)),
+        hspace=float(layout.get("hspace", 0.44 if n_rows > 1 else 0.25)),
+    )
     if title_str:
         fig.suptitle(title_str, fontsize=float(fs.get("figure_title", 9.2)), fontweight="bold", color=text_col, y=0.98)
-    if caption_str:
-        fig.text(0.02, 0.012, caption_str, fontsize=max(5.5, float(fs.get("annotation", 6.0)) - 0.3), color=cols.get("muted_text", "#4B5563"), ha="left", va="bottom", wrap=True)
+    if wrapped_cap:
+        fig.text(0.02, 0.012, wrapped_cap, fontsize=max(5.5, float(fs.get("annotation", 6.0)) - 0.3), color=cols.get("muted_text", "#4B5563"), ha="left", va="bottom")
 
     exp = save_traceable_figure(
         fig,

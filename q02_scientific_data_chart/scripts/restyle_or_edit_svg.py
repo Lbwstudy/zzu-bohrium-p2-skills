@@ -222,6 +222,8 @@ def _reexport_svg(svg_path: Path, out_pdf: Path | None, out_png: Path | None, dp
         if not done:
             try:
                 import pymupdf  # type: ignore
+                if hasattr(pymupdf, "TOOLS"):
+                    pymupdf.TOOLS.mupdf_display_errors(False)
                 doc = pymupdf.open(str(svg_path))
                 page = doc[0]
                 zoom = max(1.0, float(dpi) / 72.0)

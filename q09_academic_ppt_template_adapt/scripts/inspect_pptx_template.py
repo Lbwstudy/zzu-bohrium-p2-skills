@@ -187,6 +187,88 @@ def inspect_template(tpl_path: Path) -> dict[str, Any]:
 
         is_dark_theme = rel_luminance(hex_to_rgb(bg_hex)) < 0.35
 
+        # Detect non-placeholder logos/banners on slideMaster & content slideLayout so adapted slides never overlap them
+        master_decorations: list[dict[str, Any]] = []
+        dec_sources: list[str] = []
+        master_files = sorted(n for n in names if re.match(r"^ppt/slideMasters/slideMaster\d+\.xml$", n))
+        if master_files:
+            dec_sources.append(master_files[0])
+        if content_lo and content_lo.get("file"):
+            dec_sources.append(content_lo["file"])
+        for df in dec_sources:
+            droot = ET.fromstring(zf.read(df))
+            sp_tree = droot.find(".//{http://schemas.openxmlformats.org/presentationml/2006/main}spTree")
+            if sp_tree is None:
+                continue
+            for ch in list(sp_tree):
+                tag_l = ch.tag.split("}", 1)[-1]
+                if tag_l not in ("pic", "sp"):
+                    continue
+                if tag_l == "sp" and next((e for e in ch.iter() if e.tag.endswith("}ph")), None) is not None:
+                    continue
+                xfrm = next((e for e in ch.iter() if e.tag.endswith("}xfrm")), None)
+                if xfrm is None:
+                    continue
+                off = next((e for e in xfrm if e.tag.endswith("}off")), None)
+                ext = next((e for e in xfrm if e.tag.endswith("}ext")), None)
+                if off is None or ext is None:
+                    continue
+                dx, dy = int(off.attrib.get("x", 0)), int(off.attrib.get("y", 0))
+                dcx, dcy = int(ext.attrib.get("cx", 0)), int(ext.attrib.get("cy", 0))
+                if dcx <= 0 or dcy <= 0 or (dcx >= cx * 0.92 and dcy >= cy * 0.92):
+                    continue
+                if tag_l == "sp":
+                    sp_pr = next((e for e in ch if e.tag.endswith("}spPr")), None)
+                    has_fill = sp_pr is not None and any(
+                        e.tag.endswith("}solidFill") or e.tag.endswith("}gradFill") for e in sp_pr
+                    )
+                    if not has_fill:
+                        continue
+                kind = "logo" if tag_l == "pic" else "banner"
+                zone = "other"
+                if dy <= cy * 0.20 and dcy <= cy * 0.25:
+                    zone = "top_right" if (dx >= cx * 0.55 and dcx <= cx * 0.40) else ("top_left" if dx <= cx * 0.35 and dcx <= cx * 0.40 else "top")
+                elif dy >= cy * 0.80 and dcy <= cy * 0.20:
+                    zone = "bottom"
+                elif dx <= cx * 0.22 and dcx <= cx * 0.28 and dcy >= cy * 0.40:
+                    zone = "left"
+                dec_entry = {
+                    "source": df,
+                    "kind": kind,
+                    "zone": zone,
+                    "bbox_emu": {"x": dx, "y": dy, "cx": dcx, "cy": dcy},
+                }
+                master_decorations.append(dec_entry)
+                pad_emu = int(cx * 0.015)
+                if zone == "top_right":
+                    max_right = max(safe_title["x"] + int(cx * 0.30), dx - pad_emu)
+                    if safe_title["x"] + safe_title["cx"] > max_right:
+                        safe_title["cx"] = max(int(cx * 0.35), max_right - safe_title["x"])
+                elif zone == "top_left":
+                    min_left = min(int(cx * 0.35), dx + dcx + pad_emu)
+                    if safe_title["x"] < min_left:
+                        delta = min_left - safe_title["x"]
+                        safe_title["x"] = min_left
+                        safe_title["cx"] = max(int(cx * 0.35), safe_title["cx"] - delta)
+                elif zone == "top":
+                    min_top = min(int(cy * 0.22), dy + dcy + int(cy * 0.012))
+                    if safe_title["y"] < min_top:
+                        safe_title["y"] = min_top
+                        safe_body["y"] = max(safe_body["y"], safe_title["y"] + safe_title["cy"] + int(cy * 0.02))
+                elif zone == "bottom":
+                    max_bot = max(int(cy * 0.75), dy - int(cy * 0.012))
+                    if safe_footer["y"] + safe_footer["cy"] > max_bot:
+                        safe_footer["y"] = max(int(cy * 0.78), max_bot - safe_footer["cy"])
+                        safe_snum["y"] = safe_footer["y"]
+                        safe_body["cy"] = max(int(cy * 0.35), safe_footer["y"] - int(cy * 0.025) - safe_body["y"])
+                elif zone == "left":
+                    min_x = min(int(cx * 0.32), dx + dcx + pad_emu)
+                    for box in (safe_title, safe_body, safe_footer):
+                        if box["x"] < min_x:
+                            d_x = min_x - box["x"]
+                            box["x"] = min_x
+                            box["cx"] = max(int(cx * 0.40), box["cx"] - d_x)
+
     aspect = round(cx / max(1, cy), 4)
     return {
         "ok": True,
@@ -208,6 +290,7 @@ def inspect_template(tpl_path: Path) -> dict[str, Any]:
         "is_dark_theme": is_dark_theme,
         "wcag_contrast_vs_lt1": wcag_matrix,
         "theme_fonts": fonts,
+        "master_decorations": master_decorations,
         "recommended_layout_map": role_map,
         "safe_content_box_emu": {
             "title": safe_title,

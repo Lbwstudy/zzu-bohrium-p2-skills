@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -23,6 +24,11 @@ from pathlib import Path
 from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from pathway_ir_to_svg import DEFAULT_FONT_STACK, polyline_to_path_d, render_endpoint_glyph, sample_cubic
+
 SKILL_ROOT = SCRIPT_DIR.parent
 DEFAULT_STYLES_PATH = SKILL_ROOT / "references" / "sbgn_pathway_styles.json"
 
@@ -86,6 +92,9 @@ def parse_bbox(el: ET.Element) -> tuple[float, float, float, float] | None:
 def sync_legend(root: ET.Element, styles: dict[str, Any]) -> dict[str, Any]:
     int_styles = styles.get("interaction_styles", {})
     ent_styles = styles.get("entity_styles", {})
+    font_family = root.attrib.get("font-family") or DEFAULT_FONT_STACK
+    lang_pref = root.attrib.get("data-language", "en")
+    lbl_key = "label_zh" if lang_pref == "zh" else "label_en"
 
     used_entities: list[str] = []
     used_interactions: list[str] = []
@@ -136,28 +145,23 @@ def sync_legend(root: ET.Element, styles: dict[str, Any]) -> dict[str, Any]:
         cx = base_x
         for it in missing_int:
             ist = int_styles.get(it, {})
-            lbl = ist.get("label_en", it.replace("_", " ").title())
+            lbl = ist.get(lbl_key) or ist.get("label_en", it.replace("_", " ").title())
             stroke = ist.get("stroke", "#64748B")
             dash = ist.get("dasharray", "2,3")
             m_end = ist.get("marker_end", "arrow-uncertain")
+            m_start = ist.get("marker_start", "")
+            end_x = cx + 24.0 if m_end.startswith("arrow-") else cx + 26.0
+            l_d = polyline_to_path_d([(cx, new_row_y), (end_x, new_row_y)], dash)
             g = ET.SubElement(legend_layer, tag_svg("g"), {"data-legend-interaction": it})
-            line_attrs = {
-                "x1": f"{cx:.1f}",
-                "y1": f"{new_row_y:.1f}",
-                "x2": f"{cx + 26:.1f}",
-                "y2": f"{new_row_y:.1f}",
-                "stroke": stroke,
-                "stroke-width": "1.8",
-            }
-            if dash:
-                line_attrs["stroke-dasharray"] = dash
+            ET.SubElement(g, tag_svg("path"), {"d": l_d, "fill": "none", "stroke": stroke, "stroke-width": "2.0", "stroke-linecap": "round"})
+            if m_start:
+                g.append(ET.fromstring(render_endpoint_glyph(m_start, cx, new_row_y, math.pi, stroke).strip()))
             if m_end:
-                line_attrs["marker-end"] = f"url(#{m_end})"
-            ET.SubElement(g, tag_svg("line"), line_attrs)
+                g.append(ET.fromstring(render_endpoint_glyph(m_end, cx + 26.0, new_row_y, 0.0, stroke).strip()))
             t = ET.SubElement(
                 g,
                 tag_svg("text"),
-                {"x": f"{cx + 34:.1f}", "y": f"{new_row_y + 3.5:.1f}", "font-size": "9.5", "fill": "#1E293B"},
+                {"x": f"{cx + 34:.1f}", "y": f"{new_row_y + 3.5:.1f}", "font-family": font_family, "font-size": "9.5", "fill": "#1E293B"},
             )
             t.text = lbl
             cx += max(150.0, len(lbl) * 6.5 + 48.0)
@@ -165,7 +169,7 @@ def sync_legend(root: ET.Element, styles: dict[str, Any]) -> dict[str, Any]:
 
         for et in missing_ent:
             est = ent_styles.get(et, {})
-            lbl = est.get("label_en", et.title())
+            lbl = est.get(lbl_key) or est.get("label_en", et.title())
             g = ET.SubElement(legend_layer, tag_svg("g"), {"data-legend-entity": et})
             ET.SubElement(
                 g,
@@ -184,7 +188,7 @@ def sync_legend(root: ET.Element, styles: dict[str, Any]) -> dict[str, Any]:
             t = ET.SubElement(
                 g,
                 tag_svg("text"),
-                {"x": f"{cx + 26:.1f}", "y": f"{new_row_y + 3.5:.1f}", "font-size": "9.5", "fill": "#1E293B"},
+                {"x": f"{cx + 26:.1f}", "y": f"{new_row_y + 3.5:.1f}", "font-family": font_family, "font-size": "9.5", "fill": "#1E293B"},
             )
             t.text = lbl
             cx += max(145.0, len(lbl) * 6.5 + 42.0)
@@ -201,6 +205,7 @@ def sync_legend(root: ET.Element, styles: dict[str, Any]) -> dict[str, Any]:
 def apply_patch(root: ET.Element, patch: dict[str, Any], styles: dict[str, Any]) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     int_styles = styles.get("interaction_styles", {})
+    font_family = root.attrib.get("font-family") or DEFAULT_FONT_STACK
 
     for idx, op in enumerate(patch.get("operations", [])):
         kind = str(op.get("op", ""))
@@ -317,17 +322,29 @@ def apply_patch(root: ET.Element, patch: dict[str, Any], styles: dict[str, Any])
                     ist = int_styles.get(inter, int_styles.get("uncertain", {}))
                     stroke = ist.get("stroke", "#64748B")
                     sw = str(ist.get("stroke_width", 1.7))
-                    dash = ist.get("dasharray", "2,3")
+                    dash = ist.get("dasharray", "")
+                    if verif == "uncertain" and not dash:
+                        dash = "3,3"
                     m_end = ist.get("marker_end", "arrow-uncertain")
+                    m_start = ist.get("marker_start", "")
+                    trim_end = 5.5 if m_end.startswith("arrow-") else 0.0
 
-                    sx, sy = sb[0] + sb[2] / 2.0, sb[1] + sb[3]
-                    tx, ty = tb[0] + tb[2] / 2.0, tb[1] - 4.0
                     if tb[1] < sb[1]:
-                        sy = sb[1]
-                        ty = tb[1] + tb[3] + 4.0
-                    cy1 = sy + (ty - sy) * 0.45
-                    cy2 = ty - (ty - sy) * 0.45
-                    d_str = f"M {sx:.1f} {sy:.1f} C {sx:.1f} {cy1:.1f}, {tx:.1f} {cy2:.1f}, {tx:.1f} {ty:.1f}"
+                        sx, sy = sb[0] + sb[2] / 2.0, sb[1]
+                        tx, ty = tb[0] + tb[2] / 2.0, tb[1] + tb[3] + 3.0
+                        end_y = ty + trim_end
+                        end_angle = -math.pi / 2.0
+                    else:
+                        sx, sy = sb[0] + sb[2] / 2.0, sb[1] + sb[3]
+                        tx, ty = tb[0] + tb[2] / 2.0, tb[1] - 3.0
+                        end_y = ty - trim_end
+                        end_angle = math.pi / 2.0
+                    cy1 = sy + (end_y - sy) * 0.45
+                    cy2 = end_y - (end_y - sy) * 0.45
+                    if dash:
+                        d_str = polyline_to_path_d(sample_cubic((sx, sy), (sx, cy1), (tx, cy2), (tx, end_y), n=24), dash)
+                    else:
+                        d_str = f"M {sx:.1f} {sy:.1f} C {sx:.1f} {cy1:.1f}, {tx:.1f} {cy2:.1f}, {tx:.1f} {end_y:.1f}"
 
                     g = ET.SubElement(
                         edge_layer,
@@ -351,11 +368,12 @@ def apply_patch(root: ET.Element, patch: dict[str, Any], styles: dict[str, Any])
                         "stroke-width": sw,
                         "stroke-linecap": "round",
                     }
-                    if dash:
-                        p_attrs["stroke-dasharray"] = dash
-                    if m_end:
-                        p_attrs["marker-end"] = f"url(#{m_end})"
                     ET.SubElement(g, tag_svg("path"), p_attrs)
+
+                    if m_start:
+                        g.append(ET.fromstring(render_endpoint_glyph(m_start, sx, sy, end_angle + math.pi, stroke).strip()))
+                    if m_end:
+                        g.append(ET.fromstring(render_endpoint_glyph(m_end, tx, ty, end_angle, stroke).strip()))
 
                     lbl = str(edge.get("label", ""))
                     if lbl:
@@ -365,15 +383,16 @@ def apply_patch(root: ET.Element, patch: dict[str, Any], styles: dict[str, Any])
                             g,
                             tag_svg("rect"),
                             {
+                                "data-edge-label-pill": "true",
                                 "x": f"{lx - pw/2:.1f}",
                                 "y": f"{ly - 8:.1f}",
                                 "width": f"{pw:.1f}",
                                 "height": "15",
                                 "rx": "3.5",
                                 "fill": "#FFFFFF",
-                                "fill-opacity": "0.93",
-                                "stroke": "#E2E8F0",
-                                "stroke-width": "0.6",
+                                "fill-opacity": "0.95",
+                                "stroke": "#CBD5E1",
+                                "stroke-width": "0.7",
                             },
                         )
                         t = ET.SubElement(
@@ -384,25 +403,13 @@ def apply_patch(root: ET.Element, patch: dict[str, Any], styles: dict[str, Any])
                                 "x": f"{lx:.1f}",
                                 "y": f"{ly + 3.0:.1f}",
                                 "text-anchor": "middle",
+                                "font-family": font_family,
                                 "font-size": "9.0",
                                 "font-weight": "600",
                                 "fill": "#1E293B",
                             },
                         )
                         t.text = lbl
-                    # Explicit vector open arrow at target
-                    ET.SubElement(
-                        g,
-                        tag_svg("polyline"),
-                        {
-                            "points": f"{tx - 4.5:.1f},{ty - 8.5:.1f} {tx:.1f},{ty:.1f} {tx + 4.5:.1f},{ty - 8.5:.1f}",
-                            "fill": "none",
-                            "stroke": stroke,
-                            "stroke-width": "1.8",
-                            "stroke-linecap": "round",
-                            "stroke-linejoin": "round",
-                        },
-                    )
                     rec["edge_id"] = f"edge-{eid}"
                     rec["interaction"] = inter
         elif kind == "delete_element":

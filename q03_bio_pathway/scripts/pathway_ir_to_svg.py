@@ -958,15 +958,72 @@ def compile_pathway(raw_ir: dict[str, Any], styles: dict[str, Any], font_family:
                 end_y = y2 + trim_end
             cy1 = y1 + (y2 - y1) * 0.45
             cy2 = y2 - (y2 - y1) * 0.45
-            if dash:
-                pts_c = sample_cubic((x1, y1), (x1, cy1), (x2, cy2), (x2, end_y), n=24)
-                d_path = polyline_to_path_d(pts_c, dash)
+
+            # Obstacle-aware edge routing: test direct Bezier vs left/right gutter detours against non-endpoint nodes
+            other_obs = [
+                (p["x"] - 3.0, p["y"] - 3.0, p["x"] + p["w"] + 3.0, p["y"] + p["h"] + 3.0)
+                for nid_o, p in node_pos.items()
+                if nid_o not in (src_id, tgt_id)
+            ]
+
+            def _hits_obs(pts_cand: list[tuple[float, float]]) -> int:
+                hits = 0
+                for px_c, py_c in pts_cand[2:-2]:
+                    for ox1, oy1, ox2, oy2 in other_obs:
+                        if ox1 <= px_c <= ox2 and oy1 <= py_c <= oy2:
+                            hits += 1
+                            break
+                return hits
+
+            direct_pts = sample_cubic((x1, y1), (x1, cy1), (x2, cy2), (x2, end_y), n=28)
+            chosen_pts = direct_pts
+            used_detour = False
+            if _hits_obs(direct_pts) > 0:
+                sgn_y = 1.0 if dy > 0 else -1.0
+                mid_y1 = y1 + sgn_y * 16.0
+                mid_y2 = end_y - sgn_y * 16.0
+                detour_cands = []
+                for gx in (
+                    min(sp["x"], tp["x"]) - 28.0,
+                    max(sp["x"] + sp["w"], tp["x"] + tp["w"]) + 28.0,
+                    (sp["cx"] + tp["cx"]) / 2.0 - 95.0,
+                    (sp["cx"] + tp["cx"]) / 2.0 + 95.0,
+                ):
+                    if gx < usable_left - 18.0 or gx > band_x + band_w - 14.0:
+                        continue
+                    dp: list[tuple[float, float]] = [(x1, y1), (x1, mid_y1), (gx, mid_y1), (gx, mid_y2), (x2, mid_y2), (x2, end_y)]
+                    # Densify for obstacle check
+                    dense: list[tuple[float, float]] = []
+                    for k in range(len(dp) - 1):
+                        ax_s, ay_s = dp[k]
+                        bx_s, by_s = dp[k + 1]
+                        for s_i in range(6):
+                            t_s = s_i / 6.0
+                            dense.append((ax_s + (bx_s - ax_s) * t_s, ay_s + (by_s - ay_s) * t_s))
+                    dense.append(dp[-1])
+                    path_len = sum(math.hypot(dp[k + 1][0] - dp[k][0], dp[k + 1][1] - dp[k][1]) for k in range(len(dp) - 1))
+                    detour_cands.append((_hits_obs(dense), path_len, dp, gx))
+                if detour_cands:
+                    best_det = min(detour_cands, key=lambda t: (t[0], t[1]))
+                    if best_det[0] < _hits_obs(direct_pts):
+                        chosen_pts = best_det[2]
+                        used_detour = True
+                        lx = best_det[3]
+                        ly = (y1 + y2) / 2.0
+
+            if used_detour:
+                d_path = polyline_to_path_d(chosen_pts, dash)
+                start_angle = math.atan2(dy, 0.0)
+                end_angle = math.pi / 2.0 if dy > 0 else -math.pi / 2.0
             else:
-                d_path = f"M {x1:.1f} {y1:.1f} C {x1:.1f} {cy1:.1f}, {x2:.1f} {cy2:.1f}, {x2:.1f} {end_y:.1f}"
-            start_angle = math.atan2(cy1 - y1, 0.0)
-            end_angle = math.atan2(y2 - cy2, 0.0)
-            lx = (x1 + x2) / 2.0
-            ly = (y1 + y2) / 2.0
+                if dash:
+                    d_path = polyline_to_path_d(direct_pts, dash)
+                else:
+                    d_path = f"M {x1:.1f} {y1:.1f} C {x1:.1f} {cy1:.1f}, {x2:.1f} {cy2:.1f}, {x2:.1f} {end_y:.1f}"
+                start_angle = math.atan2(cy1 - y1, 0.0)
+                end_angle = math.atan2(y2 - cy2, 0.0)
+                lx = (x1 + x2) / 2.0
+                ly = (y1 + y2) / 2.0
             label_anchor = "middle"
 
         dash_attr = f' data-dasharray="{esc(dash)}"' if dash else ""

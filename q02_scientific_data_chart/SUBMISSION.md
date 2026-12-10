@@ -19,13 +19,13 @@
 
 ## 好作品
 
-### 核心工具链与流程（V2 双引擎架构）
+### 核心工具链与流程（V3 双引擎架构）
 1. **环境与多表/宽表探查 (`scripts/probe_env_and_case.py` + `scripts/inspect_data_table.py`)**：
    - 自动发现 `/input/case.json`、`output_contract`、系统可用中英文字体栈与真实数据表（CSV/TSV/XLSX/XLS/JSON/JSONL/Markdown 管道表）；
    - 单次调用即可自动全量解析多 Sheet Excel 工作簿、智能跳过前导单格标题横幅并保留精确 1-based 原始行号，自动判别表格形态（`long_tidy`、`wide_replicates`、`wide_matrix`、`pre_aggregated`、`volcano`、`survival`）。
 2. **Matplotlib 可编辑 SVG + 纯 SVG 双引擎绘图 (`scripts/mpl_chart_engine.py` + `scripts/render_chart.py`)**：
-   - 默认启用出版级 Matplotlib 引擎（强制 `svg.fonttype='none'` 保留真实可编辑 `<text>`、`pdf.fonttype=42` 嵌入矢量字体），在无 Matplotlib 环境自动无缝降级至纯标准库 SVG 引擎；
-   - 支持 **11 种科研与生物学高频图型**：`bar` / `grouped_bar`（支持叠加抖动原始重复散点 `show_points: true` 与显著性括号）、`stacked_bar`、`line`（误差棒或半透明置信带 `band`）、`scatter`（含 OLS 线性回归与 $R^2$）、`box`、`violin`（小提琴+内箱线+原始点）、`paired`（个体前后配对点线图）、`volcano`（火山图自动阈值线与防碰撞 Top 基因标注）、`survival`（Kaplan-Meier 阶梯生存曲线与删失 `+` 标记）、`heatmap`（热图+色条），以及 GridSpec 多面板自动排版与 5 大色盲友好期刊预设（Nature、Science、Cell、IEEE、Academic_CJK）；
+   - 默认启用出版级 Matplotlib 引擎（强制 `svg.fonttype='none'` 保留真实可编辑 `<text>`、`pdf.fonttype=42` 嵌入矢量字体），在无 Matplotlib 环境自动无缝降级至共享多 Sheet 加载器的纯标准库 SVG 引擎；
+   - 支持 **14 种科研与生物学高频图型**：`bar` / `grouped_bar`（支持叠加抖动原始重复散点 `show_points: true`、`show_values: true` 数值标注与按 X 区间防重叠显著性括号）、`stacked_bar`、`line`（误差棒或半透明置信带 `band`）、`scatter`（含 OLS 线性回归与 $R^2$）、`box`、`violin`（小提琴+内箱线+原始点）、`paired`（个体前后配对点线图）、`volcano`（火山图自动阈值线与 2D 防碰撞 Top 基因标注）、`survival`（Kaplan-Meier 阶梯生存曲线与删失 `+` 标记）、`heatmap`（热图+色条+基于真实 RGBA 亮度的黑白自适应标注）、`forest`（95% CI 森林图）、`roc`（自动计算梯形 AUC 的 ROC 曲线）、`dual_axis`（双 Y 轴联动图），以及动态边距+自适应折行图注与 5 大色盲友好期刊预设（Nature、Science、Cell、IEEE、Academic_CJK）；
    - **双向源数据溯源**：通过 Matplotlib `gid` 后处理将 `data-source-file`、`data-source-sheet`、`data-source-col`、`data-source-rows`、`data-value`、`data-error`、`data-n` 注入真实 SVG DOM，并输出双向 `source_mapping.json`；同时支持自定义脚本直接 `import apply_journal_style, save_traceable_figure`。
 3. **通用第三方 SVG 源保真换肤与编辑 (`scripts/restyle_or_edit_svg.py`)**：
    - 兼容**自产 SVG 与任意第三方 SVG**（Matplotlib/R/Inkscape/Illustrator/Prism）；无 `data-series` 时自动执行主色聚类映射至目标期刊调色板，支持 `--color-map`、`--text-patch`（按 ID）、`--text-replace`（按文本内容，无需 ID）、`--font-scale`、`--line-width-scale`、`--transparent-bg` 及一键重导出 PDF / ≥300 DPI PNG；

@@ -85,18 +85,25 @@ def count_source_elements(src_pptx: Path) -> dict[str, int]:
     slides_n = 0
     tables_n = 0
     imgs_n = 0
+    notes_n = 0
     with zipfile.ZipFile(src_pptx, "r") as zf:
         names = set(zf.namelist())
         sfiles = sorted([n for n in names if re.match(r"^ppt/slides/slide\d+\.xml$", n)])
         slides_n = len(sfiles)
-        for sf in sfiles:
+        for idx, sf in enumerate(sfiles, start=1):
             root = ET.fromstring(zf.read(sf))
             tables_n += sum(1 for el in root.iter() if el.tag.endswith("}tbl"))
+            nf = f"ppt/notesSlides/notesSlide{idx}.xml"
+            if nf in names:
+                nroot = ET.fromstring(zf.read(nf))
+                ntxt = "".join(t.text or "" for t in nroot.iter() if t.tag.endswith("}t")).strip()
+                if ntxt and ntxt != "No speaker notes.":
+                    notes_n += 1
         for rf in names:
             if re.match(r"^ppt/slides/_rels/slide\d+\.xml\.rels$", rf):
                 rroot = ET.fromstring(zf.read(rf))
                 imgs_n += sum(1 for rel in rroot if "image" in rel.attrib.get("Type", ""))
-    return {"slides": slides_n, "tables": tables_n, "figures": imgs_n}
+    return {"slides": slides_n, "tables": tables_n, "figures": imgs_n, "notes": notes_n}
 
 
 def find_soffice() -> str | None:
@@ -121,7 +128,15 @@ def render_previews(pptx_path: Path, out_pdf: Path | None, out_png_dir: Path | N
     if soffice and out_pdf:
         res["soffice_available"] = True
         out_pdf.parent.mkdir(parents=True, exist_ok=True)
-        p = subprocess.run([soffice, "--headless", "--convert-to", "pdf", "--outdir", str(out_pdf.parent), str(pptx_path)], capture_output=True, text=True, timeout=120)
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="lo_prof_") as prof_dir:
+            prof_uri = Path(prof_dir).resolve().as_uri()
+            p = subprocess.run(
+                [soffice, f"-env:UserInstallation={prof_uri}", "--headless", "--convert-to", "pdf", "--outdir", str(out_pdf.parent), str(pptx_path)],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
         conv = out_pdf.parent / f"{pptx_path.stem}.pdf"
         if p.returncode == 0 and conv.exists():
             if conv.resolve() != out_pdf.resolve():
@@ -359,8 +374,17 @@ def main() -> int:
                     tgt = rid_to_target.get(rid, "")
                     if tgt in names:
                         raw_img = zf.read(tgt)
-                        if raw_img[:8] == b"\x89PNG\r\n\x1a\n" and len(raw_img) >= 24:
-                            iw, ih = struct.unpack(">II", raw_img[16:24])
+                        iw = ih = None
+                        try:
+                            import io
+                            from PIL import Image  # type: ignore
+
+                            with Image.open(io.BytesIO(raw_img)) as im:
+                                iw, ih = im.size
+                        except Exception:
+                            if raw_img[:8] == b"\x89PNG\r\n\x1a\n" and len(raw_img) >= 24:
+                                iw, ih = struct.unpack(">II", raw_img[16:24])
+                        if iw and ih:
                             rw, rh = int(ext.attrib.get("cx", 1)), int(ext.attrib.get("cy", 1))
                             dist = abs((rw / max(1, rh)) - (iw / max(1, ih))) / max(1e-9, iw / max(1, ih)) * 100.0
                             if dist > 2.0:
@@ -391,16 +415,26 @@ def main() -> int:
     source_parity = None
     if args.source_pptx and Path(args.source_pptx).is_file():
         src_cnt = count_source_elements(Path(args.source_pptx))
-        out_cnt = {"slides": len(slide_summaries), "tables": total_tables, "figures": total_figures}
+        out_cnt = {"slides": len(slide_summaries), "tables": total_tables, "figures": total_figures, "notes": slides_with_notes}
         source_parity = {
             "source": src_cnt,
             "adapted": out_cnt,
             "slides_preserved": out_cnt["slides"] >= src_cnt["slides"],
             "tables_preserved": out_cnt["tables"] >= src_cnt["tables"],
             "figures_preserved": out_cnt["figures"] >= src_cnt["figures"],
+            "notes_preserved": out_cnt["notes"] >= src_cnt["notes"],
         }
         if not (source_parity["slides_preserved"] and source_parity["tables_preserved"] and source_parity["figures_preserved"]):
             issues.append({"code": "SOURCE_CONTENT_LOSS", "parity": source_parity})
+        if not source_parity["notes_preserved"]:
+            warnings.append({"code": "SOURCE_NOTES_DROPPED", "parity": source_parity})
+
+    empty_slides = [
+        sl["slide_index"] for sl in slide_summaries
+        if not sl["paragraphs"] and total_tables == 0 and total_figures == 0
+    ]
+    if empty_slides:
+        warnings.append({"code": "EMPTY_SLIDE", "slides": empty_slides})
 
     render_res = render_previews(pptx_path, Path(args.out_pdf) if args.out_pdf else None, Path(args.out_png_dir) if args.out_png_dir else None, slide_summaries)
     if render_res.get("pdf") and render_res["pdf"].get("page_count") != len(slide_summaries):

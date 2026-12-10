@@ -102,9 +102,73 @@ def fit_aspect(iw: int, ih: int, bx: int, by: int, bw: int, bh: int) -> tuple[in
     return bx + (bw - nw) // 2, by + (bh - nh) // 2, nw, nh, dist_pct
 
 
+def _extract_chart_as_table(chart_xml_bytes: bytes, chart_idx: int) -> dict[str, Any] | None:
+    """Extract embedded OOXML <c:chart> categories and series values into a native table."""
+    try:
+        croot = ET.fromstring(chart_xml_bytes)
+    except Exception:
+        return None
+    title_parts = []
+    title_el = next((e for e in croot.iter() if e.tag.endswith("}title")), None)
+    if title_el is not None:
+        title_parts = [t.text.strip() for t in title_el.iter() if t.tag.endswith("}t") and t.text and t.text.strip()]
+    chart_title = " ".join(title_parts) if title_parts else f"Chart {chart_idx}"
+
+    sers = [e for e in croot.iter() if e.tag.endswith("}ser")]
+    if not sers:
+        return None
+    cats: list[str] = []
+    series_rows: list[tuple[str, list[str]]] = []
+    for si, ser in enumerate(sers, start=1):
+        sname = f"Series {si}"
+        tx = next((e for e in ser if e.tag.endswith("}tx")), None)
+        if tx is not None:
+            v = next((e for e in tx.iter() if e.tag.endswith("}v") or e.tag.endswith("}t")), None)
+            if v is not None and v.text:
+                sname = v.text.strip()
+        if not cats:
+            cat_el = next((e for e in ser if e.tag.endswith("}cat")), None)
+            if cat_el is not None:
+                pts = sorted(
+                    (e for e in cat_el.iter() if e.tag.endswith("}pt")),
+                    key=lambda p: int(p.attrib.get("idx", 0)),
+                )
+                cats = [
+                    (next((c.text or "" for c in pt if c.tag.endswith("}v")), "")).strip()
+                    for pt in pts
+                ]
+        val_el = next((e for e in ser if e.tag.endswith("}val")), None)
+        vals: list[str] = []
+        if val_el is not None:
+            pts = sorted(
+                (e for e in val_el.iter() if e.tag.endswith("}pt")),
+                key=lambda p: int(p.attrib.get("idx", 0)),
+            )
+            vals = [
+                (next((c.text or "" for c in pt if c.tag.endswith("}v")), "")).strip()
+                for pt in pts
+            ]
+        if vals:
+            series_rows.append((sname, vals))
+    if not series_rows:
+        return None
+    max_len = max(len(cats), max(len(v) for _, v in series_rows))
+    if not cats:
+        cats = [f"Item {i + 1}" for i in range(max_len)]
+    headers = [chart_title[:28]] + [s[0] for s in series_rows]
+    rows: list[list[str]] = []
+    for ci in range(min(max_len, 10)):
+        row = [cats[ci] if ci < len(cats) else f"#{ci + 1}"]
+        for _, vals in series_rows:
+            row.append(vals[ci] if ci < len(vals) else "")
+        rows.append(row)
+    return {"headers": headers, "rows": rows, "migrated_from_chart": chart_title}
+
+
 def extract_slides_from_source_pptx(src_pptx: Path, work_img_dir: Path) -> dict[str, Any]:
-    """Extract normalized slide content (title, bullets, native tables, all images, citations, notes) from any .pptx."""
+    """Extract normalized slide content (title, bullets, ALL tables, charts->tables, captioned images, citations, notes) from any .pptx."""
     slides: list[dict[str, Any]] = []
+    charts_migrated = 0
     with zipfile.ZipFile(src_pptx, "r") as zf:
         names = set(zf.namelist())
         sfiles = sorted(
@@ -113,8 +177,31 @@ def extract_slides_from_source_pptx(src_pptx: Path, work_img_dir: Path) -> dict[
         )
         for idx, sf in enumerate(sfiles, start=1):
             root = ET.fromstring(zf.read(sf))
+            rf = f"ppt/slides/_rels/slide{idx}.xml.rels"
+            rels_list = list(ET.fromstring(zf.read(rf))) if rf in names else []
+            rid_to_target = {rel.attrib.get("Id", ""): rel.attrib.get("Target", "").replace("../", "ppt/") for rel in rels_list}
 
-            # 1. Extract shapes for title detection and bullets (excluding tables)
+            # Map picture bounding boxes on the slide for proximity caption matching
+            pic_boxes: list[tuple[str, int, int, int, int]] = []
+            for pic in root.iter():
+                if not pic.tag.endswith("}pic"):
+                    continue
+                blip = next((e for e in pic.iter() if e.tag.endswith("}blip")), None)
+                xfrm = next((e for e in pic.iter() if e.tag.endswith("}xfrm")), None)
+                if blip is not None and xfrm is not None:
+                    rid = next((v for k, v in blip.attrib.items() if k.endswith("}embed")), "")
+                    off = next((e for e in xfrm if e.tag.endswith("}off")), None)
+                    ext = next((e for e in xfrm if e.tag.endswith("}ext")), None)
+                    if rid and off is not None and ext is not None:
+                        pic_boxes.append((
+                            rid,
+                            int(off.attrib.get("x", 0)),
+                            int(off.attrib.get("y", 0)),
+                            int(ext.attrib.get("cx", 0)),
+                            int(ext.attrib.get("cy", 0)),
+                        ))
+
+            # 1. Extract shapes for title detection, figure captions, citations, and bullets
             sp_entries: list[dict[str, Any]] = []
             for sp in root.iter():
                 if not sp.tag.endswith("}sp"):
@@ -124,6 +211,7 @@ def extract_slides_from_source_pptx(src_pptx: Path, work_img_dir: Path) -> dict[
                 if ph_type in ("ftr", "sldNum", "dt"):
                     continue
                 off = next((e for e in sp.iter() if e.tag.endswith("}off")), None)
+                x_pos = int(off.attrib.get("x", 0)) if off is not None else 0
                 y_pos = int(off.attrib.get("y", 0)) if off is not None else 99999999
                 paras = []
                 max_sz = 12.0
@@ -138,15 +226,35 @@ def extract_slides_from_source_pptx(src_pptx: Path, work_img_dir: Path) -> dict[
                         except ValueError:
                             pass
                 if paras:
-                    sp_entries.append({"ph_type": ph_type, "y": y_pos, "max_sz": max_sz, "paras": paras})
+                    sp_entries.append({"ph_type": ph_type, "x": x_pos, "y": y_pos, "max_sz": max_sz, "paras": paras})
 
             title_sp = next((e for e in sp_entries if e["ph_type"] in ("title", "ctrTitle")), None)
             if title_sp is None and sp_entries:
                 title_sp = min(sp_entries, key=lambda e: (-e["max_sz"], e["y"]))
 
             title = title_sp["paras"][0] if title_sp else f"Slide {idx}"
+
+            # Bind figure caption textboxes to nearest picture if caption pattern matches
+            bound_captions: dict[str, str] = {}
+            caption_sps: set[int] = set()
+            if pic_boxes:
+                for e_idx, e in enumerate(sp_entries):
+                    if e is title_sp or len(e["paras"]) != 1:
+                        continue
+                    txt0 = e["paras"][0].strip()
+                    if re.match(r"^(fig(?:ure)?\.?\s*\d+|图\s*\d+|image\s*\d+)\b", txt0, re.IGNORECASE):
+                        best_rid = min(
+                            pic_boxes,
+                            key=lambda pb: abs(e["y"] - (pb[2] + pb[4])) + abs(e["x"] - pb[1]) * 0.4,
+                        )[0]
+                        if best_rid not in bound_captions:
+                            bound_captions[best_rid] = txt0
+                            caption_sps.add(e_idx)
+
             raw_lines: list[str] = []
-            for e in sp_entries:
+            for e_idx, e in enumerate(sp_entries):
+                if e_idx in caption_sps:
+                    continue
                 lines = e["paras"][1:] if e is title_sp else e["paras"]
                 raw_lines.extend(lines)
 
@@ -161,8 +269,8 @@ def extract_slides_from_source_pptx(src_pptx: Path, work_img_dir: Path) -> dict[
                 else:
                     bullets.append(clean)
 
-            # 2. Extract native tables (<a:tbl>)
-            table_data = None
+            # 2. Extract ALL native tables (<a:tbl>) on the slide
+            tables_extracted: list[dict[str, Any]] = []
             for tbl in root.iter():
                 if not tbl.tag.endswith("}tbl"):
                     continue
@@ -183,27 +291,38 @@ def extract_slides_from_source_pptx(src_pptx: Path, work_img_dir: Path) -> dict[
                     if any(c for c in row_cells):
                         rows_extracted.append(row_cells)
                 if rows_extracted:
-                    table_data = {
+                    tables_extracted.append({
                         "headers": rows_extracted[0],
                         "rows": rows_extracted[1:],
-                    }
-                    break
+                    })
 
-            # 3. Extract ALL images on this slide (not just the first!)
+            # 2b. Extract embedded PowerPoint charts (<c:chart>) as structured tables
+            chart_idx = 0
+            for rel in rels_list:
+                if "chart" in rel.attrib.get("Type", "").lower():
+                    tgt = rel.attrib.get("Target", "").replace("../", "ppt/")
+                    if tgt in names:
+                        chart_idx += 1
+                        ctbl = _extract_chart_as_table(zf.read(tgt), chart_idx)
+                        if ctbl:
+                            tables_extracted.append(ctbl)
+                            charts_migrated += 1
+                            citations.append(f"Chart data migrated: {ctbl.get('migrated_from_chart', tgt)}")
+
+            # 3. Extract ALL images on this slide with matched real captions
             figures: list[dict[str, Any]] = []
-            rf = f"ppt/slides/_rels/slide{idx}.xml.rels"
-            if rf in names:
-                rroot = ET.fromstring(zf.read(rf))
-                img_idx = 0
-                for rel in rroot:
-                    if "image" in rel.attrib.get("Type", ""):
-                        tgt = rel.attrib.get("Target", "").replace("../", "ppt/")
-                        if tgt in names:
-                            img_idx += 1
-                            work_img_dir.mkdir(parents=True, exist_ok=True)
-                            out_img = work_img_dir / f"src_s{idx:02d}_{img_idx}_{Path(tgt).name}"
-                            out_img.write_bytes(zf.read(tgt))
-                            figures.append({"path": str(out_img), "caption": f"Figure {img_idx} (from source slide {idx})"})
+            img_idx = 0
+            for rel in rels_list:
+                if "image" in rel.attrib.get("Type", ""):
+                    rid = rel.attrib.get("Id", "")
+                    tgt = rel.attrib.get("Target", "").replace("../", "ppt/")
+                    if tgt in names:
+                        img_idx += 1
+                        work_img_dir.mkdir(parents=True, exist_ok=True)
+                        out_img = work_img_dir / f"src_s{idx:02d}_{img_idx}_{Path(tgt).name}"
+                        out_img.write_bytes(zf.read(tgt))
+                        cap = bound_captions.get(rid, f"Figure {img_idx} (from source slide {idx})")
+                        figures.append({"path": str(out_img), "caption": cap})
 
             # 4. Extract speaker notes
             nf = f"ppt/notesSlides/notesSlide{idx}.xml"
@@ -216,6 +335,7 @@ def extract_slides_from_source_pptx(src_pptx: Path, work_img_dir: Path) -> dict[
                     if p.tag.endswith("}p")
                 ).strip()
 
+            table_data = tables_extracted[0] if tables_extracted else None
             role = "title" if idx == 1 else ("table" if table_data else "content")
             slides.append({
                 "role": role,
@@ -223,12 +343,18 @@ def extract_slides_from_source_pptx(src_pptx: Path, work_img_dir: Path) -> dict[
                 "subtitle": bullets[0] if (idx == 1 and bullets) else "",
                 "bullets": [] if idx == 1 else bullets,
                 "table": table_data,
+                "tables": tables_extracted,
                 "figures": figures,
                 "citations": citations,
                 "speaker_notes": ntxt,
                 "source_origin": f"{src_pptx.name}:slide{idx}",
             })
-    return {"title": slides[0]["title"] if slides else src_pptx.stem, "footer": f"Adapted from {src_pptx.name}", "slides": slides}
+    return {
+        "title": slides[0]["title"] if slides else src_pptx.stem,
+        "footer": f"Adapted from {src_pptx.name}",
+        "charts_migrated_as_tables": charts_migrated,
+        "slides": slides,
+    }
 
 
 def read_template_geometry(tpl_path: Path) -> dict[str, Any]:
@@ -288,7 +414,54 @@ def read_template_geometry(tpl_path: Path) -> dict[str, Any]:
                             body_box = bb
             layout_meta.append({"index": idx, "file": lf, "name": lname, "type": ltype, "title_box": title_box, "body_box": body_box})
 
-    return {"cx": cx, "cy": cy, "colors": colors, "layout_files": lfiles, "layout_meta": layout_meta}
+        # Detect non-placeholder logos/banners on slideMaster1 & content layout
+        decorations: list[dict[str, Any]] = []
+        dec_files: list[str] = []
+        mfiles = sorted(n for n in names if re.match(r"^ppt/slideMasters/slideMaster\d+\.xml$", n))
+        if mfiles:
+            dec_files.append(mfiles[0])
+        c_idx = pick_layout_index(layout_meta, "content")
+        if layout_meta and c_idx < len(layout_meta):
+            dec_files.append(layout_meta[c_idx]["file"])
+        for df in dec_files:
+            droot = ET.fromstring(zf.read(df))
+            sp_tree = droot.find(f".//{{{P_NS}}}spTree")
+            if sp_tree is None:
+                continue
+            for ch in list(sp_tree):
+                tag_l = ch.tag.split("}", 1)[-1]
+                if tag_l not in ("pic", "sp"):
+                    continue
+                if tag_l == "sp" and next((e for e in ch.iter() if e.tag.endswith("}ph")), None) is not None:
+                    continue
+                xfrm = next((e for e in ch.iter() if e.tag.endswith("}xfrm")), None)
+                if xfrm is None:
+                    continue
+                off = next((e for e in xfrm if e.tag.endswith("}off")), None)
+                ext = next((e for e in xfrm if e.tag.endswith("}ext")), None)
+                if off is None or ext is None:
+                    continue
+                dx, dy = int(off.attrib.get("x", 0)), int(off.attrib.get("y", 0))
+                dcx, dcy = int(ext.attrib.get("cx", 0)), int(ext.attrib.get("cy", 0))
+                if dcx <= 0 or dcy <= 0 or (dcx >= cx * 0.92 and dcy >= cy * 0.92):
+                    continue
+                if tag_l == "sp":
+                    sp_pr = next((e for e in ch if e.tag.endswith("}spPr")), None)
+                    has_fill = sp_pr is not None and any(
+                        e.tag.endswith("}solidFill") or e.tag.endswith("}gradFill") for e in sp_pr
+                    )
+                    if not has_fill:
+                        continue
+                zone = "other"
+                if dy <= cy * 0.20 and dcy <= cy * 0.25:
+                    zone = "top_right" if (dx >= cx * 0.55 and dcx <= cx * 0.40) else ("top_left" if dx <= cx * 0.35 and dcx <= cx * 0.40 else "top")
+                elif dy >= cy * 0.80 and dcy <= cy * 0.20:
+                    zone = "bottom"
+                elif dx <= cx * 0.22 and dcx <= cx * 0.28 and dcy >= cy * 0.40:
+                    zone = "left"
+                decorations.append({"zone": zone, "x": dx, "y": dy, "cx": dcx, "cy": dcy})
+
+    return {"cx": cx, "cy": cy, "colors": colors, "layout_files": lfiles, "layout_meta": layout_meta, "decorations": decorations}
 
 
 def pick_layout_index(layout_meta: list[dict[str, Any]], role: str) -> int:
@@ -330,6 +503,23 @@ def set_run_font(run: Any, font_name: str, size_pt: float, color_rgb: Any, bold:
             el = OxmlElement(tag_name)
             rPr.append(el)
         el.set("typeface", font_name)
+
+
+def clear_shape_shadow(shape: Any) -> None:
+    """Disable default theme drop shadow on flat cards/bars for crisp LibreOffice rendering."""
+    from pptx.oxml.ns import qn  # type: ignore
+    from pptx.oxml.xmlchemy import OxmlElement  # type: ignore
+
+    try:
+        shape.shadow.inherit = False
+    except Exception:
+        pass
+    spPr = shape._element.find(qn("p:spPr"))
+    if spPr is not None:
+        eff = spPr.find(qn("a:effectLst"))
+        if eff is not None:
+            spPr.remove(eff)
+        spPr.append(OxmlElement("a:effectLst"))
 
 
 def resolve_figures(sl: dict[str, Any], asset_dirs: list[Path]) -> list[dict[str, Any]]:
@@ -381,7 +571,8 @@ def adapt_with_python_pptx(
     c_border = RGBColor(0x47, 0x55, 0x69) if is_dark else RGBColor(0xCB, 0xD5, 0xE1)
     c_card_bg = RGBColor(0x1E, 0x29, 0x3B) if is_dark else RGBColor(0xFF, 0xFF, 0xFF)
     c_row_alt = RGBColor(0x33, 0x41, 0x55) if is_dark else RGBColor(0xF8, 0xFA, 0xFC)
-    c_white = RGBColor(0xFF, 0xFF, 0xFF)
+    c_on_acc = rgb_of(pick_readable_hex("FFFFFF", ink_acc, "0F172A"))
+    c_on_title = rgb_of(pick_readable_hex("FFFFFF", ink_title, "0F172A"))
 
     prs = Presentation(str(template))
     sld_lst = prs.slides._sldIdLst
@@ -396,22 +587,53 @@ def adapt_with_python_pptx(
     content_l_idx = pick_layout_index(tpl_geom["layout_meta"], "content")
     tpl_tbox = tpl_geom["layout_meta"][content_l_idx].get("title_box") if tpl_geom["layout_meta"] else None
     if tpl_tbox:
-        title_anchor = (
-            max(int(sw * 0.04), min(tpl_tbox[0], int(sw * 0.16))),
-            max(int(sh * 0.025), min(tpl_tbox[1], int(sh * 0.12))),
-            min(tpl_tbox[2], int(sw * 0.91)),
-            max(int(sh * 0.09), min(tpl_tbox[3], int(sh * 0.145))),
-        )
+        title_x = max(int(sw * 0.04), min(tpl_tbox[0], int(sw * 0.16)))
+        title_y = max(int(sh * 0.025), min(tpl_tbox[1], int(sh * 0.12)))
+        title_cx = min(tpl_tbox[2], int(sw * 0.91))
+        title_cy = max(int(sh * 0.09), min(tpl_tbox[3], int(sh * 0.145)))
     else:
-        title_anchor = (int(sw * 0.055), int(sh * 0.048), int(sw * 0.89), int(sh * 0.115))
+        title_x, title_y, title_cx, title_cy = int(sw * 0.055), int(sh * 0.048), int(sw * 0.89), int(sh * 0.115)
 
+    # Avoid overlapping any master/layout decorative logo or banner
+    body_x = title_x
+    body_cx = title_cx
+    footer_y = int(sh * 0.908)
+    for dec in tpl_geom.get("decorations", []):
+        z = dec.get("zone")
+        if z == "top_right":
+            max_r = max(title_x + int(sw * 0.35), dec["x"] - int(sw * 0.015))
+            if title_x + title_cx > max_r:
+                title_cx = max_r - title_x
+        elif z == "top_left":
+            min_l = min(int(sw * 0.35), dec["x"] + dec["cx"] + int(sw * 0.015))
+            if title_x < min_l:
+                title_cx = max(int(sw * 0.35), title_cx - (min_l - title_x))
+                title_x = min_l
+        elif z == "top":
+            title_y = max(title_y, min(int(sh * 0.22), dec["y"] + dec["cy"] + int(sh * 0.012)))
+        elif z == "bottom":
+            max_bot = max(int(sh * 0.78), dec["y"] - int(sh * 0.012))
+            if footer_y + int(sh * 0.052) > max_bot:
+                footer_y = max_bot - int(sh * 0.052)
+        elif z == "left":
+            min_x = min(int(sw * 0.30), dec["x"] + dec["cx"] + int(sw * 0.015))
+            if title_x < min_x:
+                title_cx = max(int(sw * 0.40), title_cx - (min_x - title_x))
+                title_x = min_x
+            if body_x < min_x:
+                body_cx = max(int(sw * 0.40), body_cx - (min_x - body_x))
+                body_x = min_x
+
+    title_anchor = (title_x, title_y, title_cx, title_cy)
     body_top = title_anchor[1] + title_anchor[3] + int(sh * 0.032)
-    body_anchor = (title_anchor[0], body_top, title_anchor[2], max(int(sh * 0.45), int(sh * 0.865) - body_top))
+    body_bottom_limit = min(int(sh * 0.865), footer_y - int(sh * 0.045))
+    body_anchor = (body_x, body_top, body_cx, max(int(sh * 0.42), body_bottom_limit - body_top))
 
     ladder = rules["typography_ladder_pt"]
     slides_in = list(content.get("slides", []))
     total_n = len(slides_in)
     per_slide_log: list[dict[str, Any]] = []
+    evidence_map: list[dict[str, Any]] = []
 
     for idx, sl in enumerate(slides_in, start=1):
         role = str(sl.get("role", "title" if idx == 1 else "content")).lower()
@@ -447,6 +669,8 @@ def adapt_with_python_pptx(
 
         b_pt: float | None = None
         max_fig_dist = 0.0
+        has_tbl = bool(table_spec and table_spec.get("headers"))
+        has_img = bool(figs)
         phs = [p for p in slide.placeholders if p != slide.shapes.title and p.placeholder_format.idx not in (10, 11, 12)]
 
         if role in ("title", "section"):
@@ -454,10 +678,12 @@ def adapt_with_python_pptx(
             bar.fill.solid()
             bar.fill.fore_color.rgb = c_acc
             bar.line.fill.background()
+            clear_shape_shadow(bar)
             bot_bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, int(sh - Inches(0.10)), sw, int(Inches(0.10)))
             bot_bar.fill.solid()
             bot_bar.fill.fore_color.rgb = c_title
             bot_bar.line.fill.background()
+            clear_shape_shadow(bot_bar)
             sub_txt = str(sl.get("subtitle") or (bullets[0] if bullets else "")).strip()
             if sub_txt:
                 sub_sh = phs[0] if phs else slide.shapes.add_textbox(int(sw * 0.10), int(sh * 0.555), int(sw * 0.80), int(sh * 0.18))
@@ -483,14 +709,16 @@ def adapt_with_python_pptx(
 
             # Uniform header accent rule locked just below template title anchor
             rule_y = title_anchor[1] + title_anchor[3] + int(sh * 0.008)
-            r_bg = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, title_anchor[0], Emu(rule_y), title_anchor[2], int(Pt(1.5)))
+            r_bg = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, body_anchor[0], Emu(rule_y), body_anchor[2], int(Pt(1.5)))
             r_bg.fill.solid()
             r_bg.fill.fore_color.rgb = c_border
             r_bg.line.fill.background()
-            r_hi = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, title_anchor[0], Emu(rule_y - int(Pt(0.75))), int(title_anchor[2] * 0.18), int(Pt(3.0)))
+            clear_shape_shadow(r_bg)
+            r_hi = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, body_anchor[0], Emu(rule_y - int(Pt(0.75))), int(body_anchor[2] * 0.18), int(Pt(3.0)))
             r_hi.fill.solid()
             r_hi.fill.fore_color.rgb = c_acc
             r_hi.line.fill.background()
+            clear_shape_shadow(r_hi)
 
             cur_y = body_anchor[1]
             cite_reserve = int(sh * 0.042) if citations else 0
@@ -511,6 +739,7 @@ def adapt_with_python_pptx(
                     kcard.fill.fore_color.rgb = c_card_bg
                     kcard.line.color.rgb = c_acc
                     kcard.line.width = Pt(1.2)
+                    clear_shape_shadow(kcard)
                     ktb = slide.shapes.add_textbox(Emu(kx + int(Inches(0.12))), Emu(cur_y + int(Inches(0.06))), Emu(kw - int(Inches(0.24))), Emu(kh - int(Inches(0.12))))
                     ktf = ktb.text_frame
                     ktf.word_wrap = True
@@ -525,14 +754,16 @@ def adapt_with_python_pptx(
                 cur_y += kh + int(Inches(0.16))
                 avail_h = max(int(Inches(1.5)), avail_h - kh - int(Inches(0.16)))
 
-            # Render native PowerPoint Table OR 2-column cards OR Figures + Bullets
-            if table_spec and table_spec.get("headers"):
-                headers = [str(h) for h in table_spec["headers"]]
-                trows = [[str(c) for c in row] for row in table_spec.get("rows", [])]
+            # Render native PowerPoint Table OR 2-column cards OR Figures + Bullets (with side-by-side Table+Figure split!)
+            has_tbl = bool(table_spec and table_spec.get("headers"))
+            has_img = bool(figs)
+
+            def _render_native_table(tx: int, ty: int, tw: int, th: int) -> float:
+                headers = [str(h) for h in table_spec["headers"]]  # type: ignore[index]
+                trows = [[str(c) for c in row] for row in table_spec.get("rows", [])]  # type: ignore[union-attr]
                 n_cols = max(1, len(headers))
                 n_rows = 1 + len(trows)
-                tbl_h = min(avail_h - (int(Inches(1.1)) if bullets else 0), int(Inches(0.42)) * n_rows + int(Inches(0.12)))
-                tbl_shape = slide.shapes.add_table(n_rows, n_cols, Emu(bx0), Emu(cur_y), Emu(bw_full), Emu(tbl_h))
+                tbl_shape = slide.shapes.add_table(n_rows, n_cols, Emu(tx), Emu(ty), Emu(tw), Emu(th))
                 tbl = tbl_shape.table
                 t_font_pt = 12.0 if n_rows <= 6 else 11.0
                 for ci, htxt in enumerate(headers):
@@ -544,7 +775,7 @@ def adapt_with_python_pptx(
                     for p in cell.text_frame.paragraphs:
                         p.alignment = PP_ALIGN.CENTER
                         for r in p.runs:
-                            set_run_font(r, font_name, t_font_pt, c_white, bold=True)
+                            set_run_font(r, font_name, t_font_pt, c_on_acc, bold=True)
                 for ri, rdata in enumerate(trows, start=1):
                     for ci in range(n_cols):
                         val = rdata[ci] if ci < len(rdata) else ""
@@ -557,127 +788,166 @@ def adapt_with_python_pptx(
                             p.alignment = PP_ALIGN.LEFT if ci == 0 else PP_ALIGN.CENTER
                             for r in p.runs:
                                 set_run_font(r, font_name, t_font_pt, c_body, bold=(ci == 0))
-                cur_y += tbl_h + int(Inches(0.14))
-                avail_h = max(int(Inches(0.8)), avail_h - tbl_h - int(Inches(0.14)))
-                b_pt = t_font_pt
+                return t_font_pt
 
-            if columns_spec and len(columns_spec) >= 2:
-                n_c = min(2, len(columns_spec))
-                cgap = int(Inches(0.20))
-                cw = (bw_full - cgap) // 2
-                for ci, col in enumerate(columns_spec[:n_c]):
-                    cx = bx0 + ci * (cw + cgap)
-                    c_card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Emu(cx), Emu(cur_y), Emu(cw), Emu(avail_h))
-                    c_card.adjustments[0] = 0.04
-                    c_card.fill.solid()
-                    c_card.fill.fore_color.rgb = c_card_bg
-                    c_card.line.color.rgb = c_border
-                    c_card.line.width = Pt(1.0)
-                    # Column header strip (text directly inside filled header shape so fill & text stay bound)
-                    chdr = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Emu(cx), Emu(cur_y), Emu(cw), Emu(int(Inches(0.46))))
-                    chdr.fill.solid()
-                    chdr.fill.fore_color.rgb = c_acc if ci == 0 else c_title
-                    chdr.line.fill.background()
-                    ch_tf = chdr.text_frame
-                    ch_tf.word_wrap = True
-                    ch_tf.vertical_anchor = MSO_ANCHOR.MIDDLE
-                    ch_tf.margin_left = Inches(0.14)
-                    ch_tf.paragraphs[0].text = str(col.get("heading", f"Column {ci + 1}"))
-                    for r in ch_tf.paragraphs[0].runs:
-                        set_run_font(r, font_name, 14.0, c_white, bold=True)
+            def _render_figures_block(fx: int, fy: int, fw: int, fh: int) -> None:
+                nonlocal max_fig_dist
+                n_f = len(figs[:3])
+                fgap = int(Inches(0.10))
+                slot_w = fw if (bullets or has_tbl or n_f == 1) else (fw - fgap * (n_f - 1)) // n_f
+                for fi, fg in enumerate(figs[:3]):
+                    if bullets or has_tbl:
+                        sh_i = (fh - fgap * (n_f - 1)) // n_f
+                        sx_i, sy_i, sw_i = fx, fy + fi * (sh_i + fgap), fw
+                    else:
+                        sx_i, sy_i, sw_i, sh_i = fx + fi * (slot_w + fgap), fy, slot_w, fh
+                    frame = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Emu(sx_i), Emu(sy_i), Emu(sw_i), Emu(sh_i))
+                    frame.adjustments[0] = 0.04
+                    frame.fill.solid()
+                    frame.fill.fore_color.rgb = c_card_bg
+                    frame.line.color.rgb = c_border
+                    frame.line.width = Pt(0.85)
+                    clear_shape_shadow(frame)
+                    pad_f = int(Inches(0.10))
+                    cap_res = int(Inches(0.46)) if fg.get("caption") else 0
+                    ibx, iby, ibw, ibh = sx_i + pad_f, sy_i + pad_f, sw_i - 2 * pad_f, max(int(Inches(0.8)), sh_i - 2 * pad_f - cap_res)
+                    dims = image_dims(fg["path"])
+                    if dims:
+                        ix, iy, iw, ih, dist = fit_aspect(dims[0], dims[1], ibx, iby, ibw, ibh)
+                        max_fig_dist = max(max_fig_dist, dist)
+                    else:
+                        ix, iy, iw, ih = ibx, iby, ibw, ibh
+                    slide.shapes.add_picture(str(fg["path"]), Emu(ix), Emu(iy), width=Emu(iw), height=Emu(ih))
+                    if fg.get("caption"):
+                        ctb = slide.shapes.add_textbox(Emu(ibx), Emu(iy + ih + 24000), Emu(ibw), Emu(int(Inches(0.42))))
+                        ctb.name = "FigureCaption"
+                        ctb.text_frame.word_wrap = True
+                        ctb.text_frame.text = str(fg["caption"])
+                        for r in ctb.text_frame.paragraphs[0].runs:
+                            set_run_font(r, font_name, 10.0, c_foot, bold=False)
 
-                    c_items = [str(x).strip() for x in col.get("bullets", []) if str(x).strip()]
-                    c_pt, _ = fit_ladder(c_items, cw - int(Inches(0.36)), avail_h - int(Inches(0.65)), ladder["body_bullets"])
-                    b_pt = min(b_pt, c_pt) if b_pt else c_pt
-                    cb_tb = slide.shapes.add_textbox(Emu(cx + int(Inches(0.16))), Emu(cur_y + int(Inches(0.56))), Emu(cw - int(Inches(0.32))), Emu(avail_h - int(Inches(0.66))))
-                    cb_tf = cb_tb.text_frame
-                    cb_tf.word_wrap = True
-                    for bi, btxt in enumerate(c_items):
-                        p = cb_tf.paragraphs[0] if bi == 0 else cb_tf.add_paragraph()
-                        p.space_after = Pt(8)
-                        p.text = f"• {btxt}"
-                        for r in p.runs:
-                            set_run_font(r, font_name, c_pt, c_body, bold=False)
-            else:
-                has_img = bool(figs)
-                col_w = int(bw_full * 0.49) if (has_img and bullets) else bw_full
+            if has_tbl and has_img and not (columns_spec and len(columns_spec) >= 2):
+                # Clean side-by-side split: Table (left 52%) + Figures (right 45%)
+                n_rows = 1 + len(table_spec.get("rows", []))  # type: ignore[union-attr]
+                tbl_w = int(bw_full * 0.52)
+                tbl_h = min(avail_h - (int(Inches(0.95)) if bullets else 0), int(Inches(0.42)) * n_rows + int(Inches(0.10)))
+                b_pt = _render_native_table(bx0, cur_y, tbl_w, tbl_h)
                 if bullets:
-                    n_b = len(bullets)
-                    gap_b = int(Inches(0.12)) if avail_h >= int(Inches(2.4)) else int(Inches(0.07))
-                    card_h = min(int(Inches(1.35)), max(int(Inches(0.42)), (avail_h - gap_b * (n_b - 1)) // n_b))
-                    start_y = cur_y + max(0, (avail_h - (card_h * n_b + gap_b * (n_b - 1))) // 4)
-                    b_pt_calc, _ = fit_ladder(bullets, col_w - int(Inches(0.65)), card_h * n_b, ladder["body_bullets"])
-                    b_pt = min(b_pt, b_pt_calc) if b_pt else b_pt_calc
+                    by_b = cur_y + tbl_h + int(Inches(0.14))
+                    bh_b = max(int(Inches(0.55)), (cur_y + avail_h) - by_b)
+                    card_h_b = min(int(Inches(0.92)), bh_b)
+                    b_pt_calc, _ = fit_ladder(bullets, tbl_w - int(Inches(0.36)), card_h_b, ladder["body_bullets"])
+                    b_pt = min(b_pt, b_pt_calc)
+                    card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Emu(bx0), Emu(by_b), Emu(tbl_w), Emu(card_h_b))
+                    card.adjustments[0] = 0.08
+                    card.fill.solid()
+                    card.fill.fore_color.rgb = c_card_bg
+                    card.line.color.rgb = c_border
+                    card.line.width = Pt(0.85)
+                    clear_shape_shadow(card)
+                    tb_b = slide.shapes.add_textbox(Emu(bx0 + int(Inches(0.14))), Emu(by_b + int(Inches(0.04))), Emu(tbl_w - int(Inches(0.28))), Emu(card_h_b - int(Inches(0.08))))
+                    tf_b = tb_b.text_frame
+                    tf_b.word_wrap = True
+                    tf_b.vertical_anchor = MSO_ANCHOR.MIDDLE
                     for bi, b in enumerate(bullets):
-                        cy_i = start_y + bi * (card_h + gap_b)
-                        clean_b = b.lstrip("•-– ").strip()
-                        card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Emu(bx0), Emu(cy_i), Emu(col_w), Emu(card_h))
-                        card.adjustments[0] = 0.08
-                        card.fill.solid()
-                        card.fill.fore_color.rgb = c_card_bg
-                        card.line.color.rgb = c_border
-                        card.line.width = Pt(0.85)
-                        pad_s = min(int(Inches(0.10)), max(int(Inches(0.04)), card_h // 6))
-                        stripe = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Emu(bx0 + int(Inches(0.06))), Emu(cy_i + pad_s), Emu(int(Inches(0.06))), Emu(max(int(Inches(0.20)), card_h - 2 * pad_s)))
-                        stripe.fill.solid()
-                        stripe.fill.fore_color.rgb = c_acc
-                        stripe.line.fill.background()
-                        tb = slide.shapes.add_textbox(Emu(bx0 + int(Inches(0.22))), Emu(cy_i + int(Inches(0.03))), Emu(col_w - int(Inches(0.32))), Emu(max(int(Inches(0.34)), card_h - int(Inches(0.06)))))
-                        tf_c = tb.text_frame
-                        tf_c.word_wrap = True
-                        tf_c.vertical_anchor = MSO_ANCHOR.MIDDLE
-                        p_c = tf_c.paragraphs[0]
-                        p_c.alignment = PP_ALIGN.LEFT
-                        r_n = p_c.add_run()
-                        r_n.text = f"0{bi + 1}  "
-                        set_run_font(r_n, font_name, max(11.5, float(b_pt_calc) - 1.0), c_acc, bold=True)
-                        r_t = p_c.add_run()
-                        r_t.text = clean_b
-                        set_run_font(r_t, font_name, float(b_pt_calc), c_body, bold=False)
+                        p = tf_b.paragraphs[0] if bi == 0 else tf_b.add_paragraph()
+                        p.text = f"• {b.lstrip('•-– ').strip()}"
+                        for r in p.runs:
+                            set_run_font(r, font_name, b_pt_calc, c_body, bold=False)
+                fx = bx0 + tbl_w + int(bw_full * 0.03)
+                _render_figures_block(fx, cur_y, (bx0 + bw_full) - fx, avail_h)
+            else:
+                if has_tbl:
+                    n_rows = 1 + len(table_spec.get("rows", []))  # type: ignore[union-attr]
+                    tbl_h = min(avail_h - (int(Inches(1.1)) if bullets else 0), int(Inches(0.42)) * n_rows + int(Inches(0.12)))
+                    b_pt = _render_native_table(bx0, cur_y, bw_full, tbl_h)
+                    cur_y += tbl_h + int(Inches(0.14))
+                    avail_h = max(int(Inches(0.8)), avail_h - tbl_h - int(Inches(0.14)))
 
-                if has_img:
-                    fx = bx0 + col_w + int(bw_full * 0.03) if bullets else bx0
-                    fw = (bx0 + bw_full) - fx
-                    fy, fh = cur_y, avail_h
-                    n_f = len(figs[:3])
-                    fgap = int(Inches(0.10))
-                    slot_h = (fh - fgap * (n_f - 1)) // n_f if (n_f > 1 and not bullets) else fh
-                    slot_w = fw if (bullets or n_f == 1) else (fw - fgap * (n_f - 1)) // n_f
-                    for fi, fg in enumerate(figs[:3]):
-                        if bullets:
-                            # Stack vertically inside right column
-                            sh_i = (fh - fgap * (n_f - 1)) // n_f
-                            sx_i, sy_i, sw_i = fx, fy + fi * (sh_i + fgap), fw
-                        else:
-                            # Side-by-side gallery
-                            sx_i, sy_i, sw_i, sh_i = fx + fi * (slot_w + fgap), fy, slot_w, fh
-                        frame = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Emu(sx_i), Emu(sy_i), Emu(sw_i), Emu(sh_i))
-                        frame.adjustments[0] = 0.04
-                        frame.fill.solid()
-                        frame.fill.fore_color.rgb = c_card_bg
-                        frame.line.color.rgb = c_border
-                        frame.line.width = Pt(0.85)
-                        pad_f = int(Inches(0.10))
-                        cap_res = int(Inches(0.46)) if fg.get("caption") else 0
-                        ibx, iby, ibw, ibh = sx_i + pad_f, sy_i + pad_f, sw_i - 2 * pad_f, max(int(Inches(0.8)), sh_i - 2 * pad_f - cap_res)
-                        dims = image_dims(fg["path"])
-                        if dims:
-                            ix, iy, iw, ih, dist = fit_aspect(dims[0], dims[1], ibx, iby, ibw, ibh)
-                            max_fig_dist = max(max_fig_dist, dist)
-                        else:
-                            ix, iy, iw, ih = ibx, iby, ibw, ibh
-                        slide.shapes.add_picture(str(fg["path"]), Emu(ix), Emu(iy), width=Emu(iw), height=Emu(ih))
-                        if fg.get("caption"):
-                            ctb = slide.shapes.add_textbox(Emu(ibx), Emu(iy + ih + 24000), Emu(ibw), Emu(int(Inches(0.42))))
-                            ctb.name = "FigureCaption"
-                            ctb.text_frame.word_wrap = True
-                            ctb.text_frame.text = str(fg["caption"])
-                            for r in ctb.text_frame.paragraphs[0].runs:
-                                set_run_font(r, font_name, 10.0, c_foot, bold=False)
+                if columns_spec and len(columns_spec) >= 2:
+                    n_c = min(2, len(columns_spec))
+                    cgap = int(Inches(0.20))
+                    cw = (bw_full - cgap) // 2
+                    for ci, col in enumerate(columns_spec[:n_c]):
+                        cx = bx0 + ci * (cw + cgap)
+                        c_card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Emu(cx), Emu(cur_y), Emu(cw), Emu(avail_h))
+                        c_card.adjustments[0] = 0.04
+                        c_card.fill.solid()
+                        c_card.fill.fore_color.rgb = c_card_bg
+                        c_card.line.color.rgb = c_border
+                        c_card.line.width = Pt(1.0)
+                        clear_shape_shadow(c_card)
+                        chdr = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Emu(cx), Emu(cur_y), Emu(cw), Emu(int(Inches(0.46))))
+                        chdr.fill.solid()
+                        chdr.fill.fore_color.rgb = c_acc if ci == 0 else c_title
+                        chdr.line.fill.background()
+                        clear_shape_shadow(chdr)
+                        ch_tf = chdr.text_frame
+                        ch_tf.word_wrap = True
+                        ch_tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+                        ch_tf.margin_left = Inches(0.14)
+                        ch_tf.paragraphs[0].text = str(col.get("heading", f"Column {ci + 1}"))
+                        for r in ch_tf.paragraphs[0].runs:
+                            set_run_font(r, font_name, 14.0, c_on_acc if ci == 0 else c_on_title, bold=True)
+
+                        c_items = [str(x).strip() for x in col.get("bullets", []) if str(x).strip()]
+                        c_pt, _ = fit_ladder(c_items, cw - int(Inches(0.36)), avail_h - int(Inches(0.65)), ladder["body_bullets"])
+                        b_pt = min(b_pt, c_pt) if b_pt else c_pt
+                        cb_tb = slide.shapes.add_textbox(Emu(cx + int(Inches(0.16))), Emu(cur_y + int(Inches(0.56))), Emu(cw - int(Inches(0.32))), Emu(avail_h - int(Inches(0.66))))
+                        cb_tf = cb_tb.text_frame
+                        cb_tf.word_wrap = True
+                        for bi, btxt in enumerate(c_items):
+                            p = cb_tf.paragraphs[0] if bi == 0 else cb_tf.add_paragraph()
+                            p.space_after = Pt(8)
+                            p.text = f"• {btxt}"
+                            for r in p.runs:
+                                set_run_font(r, font_name, c_pt, c_body, bold=False)
+                else:
+                    col_w = int(bw_full * 0.49) if (has_img and bullets) else bw_full
+                    if bullets:
+                        n_b = len(bullets)
+                        gap_b = int(Inches(0.12)) if avail_h >= int(Inches(2.4)) else int(Inches(0.07))
+                        max_card_h = int(Inches(0.92)) if n_b == 1 else int(Inches(1.35))
+                        card_h = min(max_card_h, max(int(Inches(0.42)), (avail_h - gap_b * (n_b - 1)) // n_b))
+                        start_y = cur_y + max(0, (avail_h - (card_h * n_b + gap_b * (n_b - 1))) // 4)
+                        b_pt_calc, _ = fit_ladder(bullets, col_w - int(Inches(0.65)), card_h * n_b, ladder["body_bullets"])
+                        b_pt = min(b_pt, b_pt_calc) if b_pt else b_pt_calc
+                        for bi, b in enumerate(bullets):
+                            cy_i = start_y + bi * (card_h + gap_b)
+                            clean_b = b.lstrip("•-– ").strip()
+                            card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Emu(bx0), Emu(cy_i), Emu(col_w), Emu(card_h))
+                            card.adjustments[0] = 0.08
+                            card.fill.solid()
+                            card.fill.fore_color.rgb = c_card_bg
+                            card.line.color.rgb = c_border
+                            card.line.width = Pt(0.85)
+                            clear_shape_shadow(card)
+                            pad_s = min(int(Inches(0.10)), max(int(Inches(0.04)), card_h // 6))
+                            stripe = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Emu(bx0 + int(Inches(0.06))), Emu(cy_i + pad_s), Emu(int(Inches(0.06))), Emu(max(int(Inches(0.20)), card_h - 2 * pad_s)))
+                            stripe.fill.solid()
+                            stripe.fill.fore_color.rgb = c_acc
+                            stripe.line.fill.background()
+                            clear_shape_shadow(stripe)
+                            tb = slide.shapes.add_textbox(Emu(bx0 + int(Inches(0.22))), Emu(cy_i + int(Inches(0.03))), Emu(col_w - int(Inches(0.32))), Emu(max(int(Inches(0.34)), card_h - int(Inches(0.06)))))
+                            tf_c = tb.text_frame
+                            tf_c.word_wrap = True
+                            tf_c.vertical_anchor = MSO_ANCHOR.MIDDLE
+                            p_c = tf_c.paragraphs[0]
+                            p_c.alignment = PP_ALIGN.LEFT
+                            r_n = p_c.add_run()
+                            r_n.text = f"0{bi + 1}  "
+                            set_run_font(r_n, font_name, max(11.5, float(b_pt_calc) - 1.0), c_acc, bold=True)
+                            r_t = p_c.add_run()
+                            r_t.text = clean_b
+                            set_run_font(r_t, font_name, float(b_pt_calc), c_body, bold=False)
+
+                    if has_img:
+                        fx = bx0 + col_w + int(bw_full * 0.03) if bullets else bx0
+                        _render_figures_block(fx, cur_y, (bx0 + bw_full) - fx, avail_h)
 
             # Dedicated Citation strip above footer rule
             if citations:
-                cite_tb = slide.shapes.add_textbox(Emu(bx0), Emu(int(sh * 0.858)), Emu(bw_full), Emu(int(sh * 0.036)))
+                cite_tb = slide.shapes.add_textbox(Emu(bx0), Emu(footer_y - int(sh * 0.048)), Emu(bw_full), Emu(int(sh * 0.036)))
                 cite_tb.name = "SourceCitation"
                 cite_tb.text_frame.word_wrap = True
                 cite_tb.text_frame.text = " | ".join(citations)
@@ -685,19 +955,20 @@ def adapt_with_python_pptx(
                     set_run_font(r, font_name, 9.5, c_foot, bold=False)
 
             # Batch-normalized bottom separator + footer + sequential slide number
-            f_rule = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Emu(bx0), Emu(int(sh * 0.898)), Emu(bw_full), int(Pt(0.8)))
+            f_rule = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Emu(bx0), Emu(footer_y - int(sh * 0.010)), Emu(bw_full), int(Pt(0.8)))
             f_rule.fill.solid()
             f_rule.fill.fore_color.rgb = c_border
             f_rule.line.fill.background()
+            clear_shape_shadow(f_rule)
 
-            ftb = slide.shapes.add_textbox(Emu(bx0), Emu(int(sh * 0.908)), Emu(int(bw_full * 0.82)), Emu(int(sh * 0.052)))
+            ftb = slide.shapes.add_textbox(Emu(bx0), Emu(footer_y), Emu(int(bw_full * 0.82)), Emu(int(sh * 0.052)))
             ftb.name = "BatchFooter"
             ftb.text_frame.word_wrap = True
             ftb.text_frame.text = footer_text
             for r in ftb.text_frame.paragraphs[0].runs:
                 set_run_font(r, font_name, 9.5, c_foot, bold=False)
 
-            ntb = slide.shapes.add_textbox(Emu(bx0 + int(bw_full * 0.84)), Emu(int(sh * 0.908)), Emu(int(bw_full * 0.16)), Emu(int(sh * 0.052)))
+            ntb = slide.shapes.add_textbox(Emu(bx0 + int(bw_full * 0.84)), Emu(footer_y), Emu(int(bw_full * 0.16)), Emu(int(sh * 0.052)))
             ntb.name = "SlideNumber"
             ntb.text_frame.word_wrap = True
             ntb.text_frame.paragraphs[0].alignment = PP_ALIGN.RIGHT
@@ -715,17 +986,27 @@ def adapt_with_python_pptx(
             "title_pt": t_pt,
             "title_fit": t_fit,
             "body_pt": b_pt,
-            "tables_count": 1 if table_spec else 0,
+            "tables_count": 1 if has_tbl else 0,
             "figures_count": len(figs),
             "figure_distortion_pct": max_fig_dist,
             "citations_count": len(citations),
             "has_speaker_notes": bool(sl.get("speaker_notes")),
             "footer_normalized": role not in ("title", "section"),
         })
+        evidence_map.append({
+            "slide_index": idx,
+            "role": role,
+            "title": title_txt,
+            "source_origin": sl.get("source_origin", ""),
+            "citations": citations,
+            "tables_count": 1 if has_tbl else 0,
+            "figures": [{"caption": f.get("caption", ""), "file": f["path"].name} for f in figs],
+            "has_speaker_notes": bool(sl.get("speaker_notes")),
+        })
 
     out_pptx.parent.mkdir(parents=True, exist_ok=True)
     prs.save(str(out_pptx))
-    return {"engine": "python-pptx", "template_inherited": True, "slides": per_slide_log}
+    return {"engine": "python-pptx", "template_inherited": True, "slides": per_slide_log, "evidence_map": evidence_map}
 
 
 def adapt_with_template_ooxml_stdlib(
@@ -833,6 +1114,8 @@ def adapt_with_template_ooxml_stdlib(
 
             shapes = []
             b_pt = None
+            tbl_spec = sl.get("table") if isinstance(sl.get("table"), dict) and sl["table"].get("headers") else None
+            cites = [str(c).strip() for c in sl.get("citations", []) if str(c).strip()]
             if role in ("title", "section"):
                 t_pt, t_fit = fit_ladder([title_txt], int(sw * 0.88), int(sh * 0.22), ladder["cover_title"])
                 shapes.append(tb(2, "Title", int(sw * 0.06), int(sh * 0.26), int(sw * 0.88), int(sh * 0.22), [(title_txt, t_pt, True, ink_title)], "ctrTitle"))
@@ -842,9 +1125,38 @@ def adapt_with_template_ooxml_stdlib(
             else:
                 t_pt, t_fit = fit_ladder([title_txt], title_box[2], title_box[3], ladder["slide_title"])
                 shapes.append(tb(2, "Title", *title_box, [(title_txt, t_pt, True, ink_title)], "title"))
+                if tbl_spec:
+                    hdrs = [str(h) for h in tbl_spec["headers"]]
+                    trows = [[str(c) for c in row] for row in tbl_spec.get("rows", [])]
+                    ncols = max(1, len(hdrs))
+                    nrows = 1 + len(trows)
+                    col_w = body_box[2] // ncols
+                    row_h = min(int(sh * 0.08), body_box[3] // max(2, nrows))
+                    tbl_h = row_h * nrows
+                    grid_cols = "".join(f'<a:gridCol w="{col_w}"/>' for _ in range(ncols))
+                    def _ooxml_tc(val: str, bg: str, fg: str, bold: bool) -> str:
+                        b_at = ' b="1"' if bold else ""
+                        return (
+                            f'<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="zh-CN" sz="1100"{b_at}>'
+                            f'<a:solidFill><a:srgbClr val="{fg}"/></a:solidFill><a:latin typeface="{xml_escape(font_name)}"/><a:ea typeface="{xml_escape(font_name)}"/></a:rPr>'
+                            f'<a:t>{xml_escape(val)}</a:t></a:r></a:p></a:txBody><a:tcPr><a:solidFill><a:srgbClr val="{bg}"/></a:solidFill></a:tcPr></a:tc>'
+                        )
+                    tr_xml = [f'<a:tr h="{row_h}">' + "".join(_ooxml_tc(h, "0072B2", "FFFFFF", True) for h in hdrs) + "</a:tr>"]
+                    for ri, rdata in enumerate(trows, start=1):
+                        rbg = "F8FAFC" if ri % 2 == 1 else "FFFFFF"
+                        tr_xml.append(f'<a:tr h="{row_h}">' + "".join(_ooxml_tc(rdata[ci] if ci < len(rdata) else "", rbg, ink_body, ci == 0) for ci in range(ncols)) + "</a:tr>")
+                    shapes.append(
+                        f'<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="6" name="Table"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>'
+                        f'<p:xfrm><a:off x="{body_box[0]}" y="{body_box[1]}"/><a:ext cx="{body_box[2]}" cy="{tbl_h}"/></p:xfrm>'
+                        f'<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid>{grid_cols}</a:tblGrid>{"".join(tr_xml)}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>'
+                    )
                 if bullets:
-                    b_pt, _ = fit_ladder(bullets, body_box[2], body_box[3], ladder["body_bullets"])
-                    shapes.append(tb(3, "Body", *body_box, [(f"• {b}", b_pt, False, ink_body) for b in bullets], "body"))
+                    by_b = body_box[1] + (int(body_box[3] * 0.56) if tbl_spec else 0)
+                    bh_b = (body_box[3] - int(body_box[3] * 0.56)) if tbl_spec else body_box[3]
+                    b_pt, _ = fit_ladder(bullets, body_box[2], bh_b, ladder["body_bullets"])
+                    shapes.append(tb(3, "Body", body_box[0], by_b, body_box[2], bh_b, [(f"• {b}", b_pt, False, ink_body) for b in bullets], "body"))
+                if cites:
+                    shapes.append(tb(7, "SourceCitation", int(sw * 0.055), int(sh * 0.858), int(sw * 0.89), int(sh * 0.036), [(" | ".join(cites), 9.5, False, ink_foot)]))
                 shapes.append(tb(4, "BatchFooter", int(sw * 0.055), int(sh * 0.905), int(sw * 0.76), int(sh * 0.055), [(footer_text, 9.5, False, ink_foot)]))
                 shapes.append(tb(5, "SlideNumber", int(sw * 0.84), int(sh * 0.905), int(sw * 0.105), int(sh * 0.055), [(f"{idx} / {total_n}", 9.5, False, ink_foot)]))
                 lt = l2_target
@@ -879,10 +1191,10 @@ def adapt_with_template_ooxml_stdlib(
                 "title_pt": t_pt,
                 "title_fit": t_fit,
                 "body_pt": b_pt,
-                "tables_count": 0,
+                "tables_count": 1 if tbl_spec else 0,
                 "figures_count": 0,
                 "figure_distortion_pct": 0.0,
-                "citations_count": 0,
+                "citations_count": len(cites),
                 "has_speaker_notes": bool(notes_txt),
                 "footer_normalized": role not in ("title", "section"),
             })
@@ -941,6 +1253,7 @@ def main() -> int:
         "out_pptx": str(out_pptx),
         "font_applied": args.font_name,
         "footer_applied": footer_str,
+        "charts_migrated_as_tables": content.get("charts_migrated_as_tables", 0),
         **res,
     }
     op = Path(args.out_report)
