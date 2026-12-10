@@ -326,15 +326,17 @@ def generate_deck_pptx(spec: dict[str, Any], template: Path | None, out_pptx: Pa
             r_hi.line.fill.background()
 
             has_img = bool(fig_p and fig_p.suffix.lower() in (".png", ".jpg", ".jpeg"))
+            has_tbl = isinstance(sl.get("table"), dict) and bool(sl["table"].get("headers")) and bool(sl["table"].get("rows")) and not has_img
             content_y = int(sh * 0.195)
             avail_h = int(sh * 0.68)
+            avail_b_h = int(avail_h * 0.44) if has_tbl else avail_h
             col_w = int(sw * (0.435 if has_img else 0.89))
 
             if bullets:
                 n_b = len(bullets)
-                gap_b = int(Inches(0.13)) if avail_h >= int(Inches(2.6)) else int(Inches(0.08))
-                card_h = min(int(Inches(1.40)), max(int(Inches(0.44)), (avail_h - gap_b * (n_b - 1)) // n_b))
-                start_y = content_y + max(0, (avail_h - (card_h * n_b + gap_b * (n_b - 1))) // 4)
+                gap_b = int(Inches(0.13)) if avail_b_h >= int(Inches(2.6)) else int(Inches(0.08))
+                card_h = min(int(Inches(1.40)), max(int(Inches(0.44)), (avail_b_h - gap_b * (n_b - 1)) // n_b))
+                start_y = content_y + max(0, (avail_b_h - (card_h * n_b + gap_b * (n_b - 1))) // 4)
                 b_pt = choose_font_size(bullets, col_w - int(Inches(0.70)), card_h * n_b, 15.0 if card_h >= int(Inches(0.75)) else 13.0, 11.5)
                 for bi, b in enumerate(bullets):
                     cy_i = start_y + bi * (card_h + gap_b)
@@ -389,6 +391,44 @@ def generate_deck_pptx(spec: dict[str, Any], template: Path | None, out_pptx: Pa
                         r.font.name = font_name
                         r.font.size = Pt(10.0)
                         r.font.color.rgb = c_muted
+
+            tbl_spec = sl.get("table")
+            if isinstance(tbl_spec, dict) and tbl_spec.get("headers") and tbl_spec.get("rows") and not has_img:
+                headers = [str(h) for h in tbl_spec["headers"]]
+                rows_t = [[str(c) for c in r] for r in tbl_spec["rows"]]
+                n_cols = len(headers)
+                n_rows = len(rows_t) + 1
+                tx_t = int(sw * 0.055)
+                ty_t = content_y + (int(avail_h * 0.48) if bullets else 0)
+                tw_t = int(sw * 0.89)
+                th_t = min(int(Inches(0.45)) * n_rows, int(avail_h * (0.50 if bullets else 0.92)))
+                tbl_shape = slide.shapes.add_table(n_rows, n_cols, Emu(tx_t), Emu(ty_t), Emu(tw_t), Emu(th_t))
+                tbl = tbl_shape.table
+                for ci, htxt in enumerate(headers):
+                    cell = tbl.cell(0, ci)
+                    cell.fill.solid()
+                    cell.fill.fore_color.rgb = c_primary
+                    cell.text_frame.word_wrap = True
+                    p0 = cell.text_frame.paragraphs[0]
+                    p0.text = htxt
+                    for r in p0.runs:
+                        r.font.name = font_name
+                        r.font.size = Pt(11.5)
+                        r.font.bold = True
+                        r.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+                for ri, rdata in enumerate(rows_t, start=1):
+                    bg_rgb = RGBColor(0xF8, 0xFA, 0xFC) if ri % 2 == 1 else RGBColor(0xFF, 0xFF, 0xFF)
+                    for ci in range(n_cols):
+                        cell = tbl.cell(ri, ci)
+                        cell.fill.solid()
+                        cell.fill.fore_color.rgb = bg_rgb
+                        cell.text_frame.word_wrap = True
+                        p0 = cell.text_frame.paragraphs[0]
+                        p0.text = rdata[ci] if ci < len(rdata) else ""
+                        for r in p0.runs:
+                            r.font.name = font_name
+                            r.font.size = Pt(10.5)
+                            r.font.color.rgb = c_ink
 
             if sl.get("source_citation"):
                 ftb = slide.shapes.add_textbox(int(sw * 0.055), int(sh * 0.905), int(sw * 0.78), int(sh * 0.06))
@@ -504,6 +544,7 @@ def patch_deck_ooxml_byte_preserving(in_pptx: Path, patch: dict[str, Any], out_p
                                 for p in list(txb.findall(f"{{{A_NS}}}p")):
                                     txb.remove(p)
                                 for btxt in new_bullets:
+                                    clean_b = btxt.lstrip("•-– ").strip()
                                     p_el = ET.SubElement(txb, f"{{{A_NS}}}p")
                                     r_el = ET.SubElement(p_el, f"{{{A_NS}}}r")
                                     rpr = ET.SubElement(r_el, f"{{{A_NS}}}rPr", {"lang": "zh-CN", "sz": "1500"})
@@ -512,7 +553,7 @@ def patch_deck_ooxml_byte_preserving(in_pptx: Path, patch: dict[str, Any], out_p
                                     ET.SubElement(rpr, f"{{{A_NS}}}latin", {"typeface": font_name})
                                     ET.SubElement(rpr, f"{{{A_NS}}}ea", {"typeface": font_name})
                                     t_el = ET.SubElement(r_el, f"{{{A_NS}}}t")
-                                    t_el.text = btxt.lstrip("•-– ").strip()
+                                    t_el.text = clean_b
                                 changed = True
                                 records.append({"slide_index": sidx, "op": op, "applied": True, "mode": "placeholder", "before": old_b, "after": new_bullets, "reason": op_item.get("reason", "")})
                         else:

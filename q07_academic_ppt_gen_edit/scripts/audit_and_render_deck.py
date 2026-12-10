@@ -108,7 +108,15 @@ def render_previews(pptx_path: Path, out_pdf: Path | None, out_png_dir: Path | N
     if soffice and out_pdf:
         res["soffice_available"] = True
         out_pdf.parent.mkdir(parents=True, exist_ok=True)
-        p = subprocess.run([soffice, "--headless", "--convert-to", "pdf", "--outdir", str(out_pdf.parent), str(pptx_path)], capture_output=True, text=True, timeout=120)
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="lo_prof_") as prof_dir:
+            prof_uri = Path(prof_dir).resolve().as_uri()
+            p = subprocess.run(
+                [soffice, f"-env:UserInstallation={prof_uri}", "--headless", "--convert-to", "pdf", "--outdir", str(out_pdf.parent), str(pptx_path)],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
         conv = out_pdf.parent / f"{pptx_path.stem}.pdf"
         if p.returncode == 0 and conv.exists():
             if conv.resolve() != out_pdf.resolve():
@@ -190,9 +198,16 @@ def main() -> int:
     if diff_data and not diff_data.get("master_preserved", True):
         issues.append({"code": "MASTER_MUTATED_DURING_EDIT", "changed_parts": diff_data.get("changed_master_parts", [])})
 
+    slides_with_notes = 0
     for sl in info["slides"]:
         if sl["overflows"]:
             issues.append({"code": "TEXT_OVERFLOW_RISK", "slide": sl["slide_index"], "details": sl["overflows"]})
+        if not sl["paragraphs"]:
+            warnings.append({"code": "EMPTY_SLIDE", "slide": sl["slide_index"]})
+        if sl["notes_len"] > 0:
+            slides_with_notes += 1
+        elif sl["slide_index"] > 1:
+            warnings.append({"code": "MISSING_SPEAKER_NOTES", "slide": sl["slide_index"]})
 
     missing_terms = [t for t in args.glossary if t not in info["full_text"]]
     if missing_terms:
@@ -209,6 +224,7 @@ def main() -> int:
         "ok": len(issues) == 0,
         "pptx": str(pptx_path),
         "slide_count": info["slide_count"],
+        "slides_with_notes": slides_with_notes,
         "master_preserved": diff_data.get("master_preserved", True) if diff_data else True,
         "glossary_checked": len(args.glossary),
         "render": render_res,

@@ -26,9 +26,9 @@
    - `diff`：对比任意两版快照，输出 `slide_diff.json`，硬核证明 `master_preserved == true`、精确列举被改页的前后差异，以及所有未改页保持**字节级完全一致**（`untouched_slides_byte_identical`）；
    - `rollback`：发现版式或内容回归时一键无损回退至任意历史快照并写入回退日志。
 3. **双模式建稿与字节保真定向编辑 (`scripts/generate_or_patch_deck.py`)**：
-   - `--mode generate`：在冻结模板上继承母版与版式生成可编辑演示稿，执行等比锁容插图与定量防溢出字号阶梯；
+   - `--mode generate`：在冻结模板上继承母版与版式生成可编辑演示稿，支持结构化卡片要点、等比锁容插图与图注、原生 PPTX 数据表格（`table`）、定量防溢出字号阶梯及演讲备注；
    - `--mode patch`：直接操作 OOXML 归档，仅重写目标页的 `slideK.xml` / `notesSlideK.xml`，将母版、主题、版式与全部未改动页面原封不动字节级拷贝，彻底杜绝“改一页坏全册”。
-4. **术语锁定审计与渲染预览 (`scripts/audit_and_render_deck.py`) + 契约封包 (`scripts/build_result_json.py`)**：校核母版零突变、文本框防溢出、锁定术语/数值清单（`--glossary`）零漂移，并调用 LibreOffice 导出真实 PDF/PNG 预览（环境缺 `soffice` 时诚实记录限制），最终无损保留 `case_id` 与全部 `output_contract` 字段写入 `/app/output/result.json`。
+4. **术语锁定审计与渲染预览 (`scripts/audit_and_render_deck.py`) + 契约封包 (`scripts/build_result_json.py`)**：校核母版零突变、文本框防溢出、空页/备注覆盖率检查、锁定术语/数值清单（`--glossary`）零漂移，并调用 LibreOffice（独立 `-env:UserInstallation` 配置隔离）导出真实 PDF/PNG 预览，最终无损保留 `case_id` 与全部 `output_contract` 字段写入 `/app/output/result.json`。
 
 ---
 

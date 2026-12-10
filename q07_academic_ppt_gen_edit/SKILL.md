@@ -53,7 +53,7 @@ python3 "$SKILL_DIR/scripts/deck_snapshot_diff.py" snapshot \
 Read `$SKILL_DIR/references/gen_edit_protocol.md` and list all immutable scientific terms, symbols, units, sample sizes, and metrics from the source material for Phase 4 `--glossary` auditing. Distinguish figures that MUST remain `original_only` (microscopy, raw spectra, gels, photos) vs tabular charts permitted as `redrawn_from_table`.
 
 ### Phase 2A: Generate Deck on Frozen Template (Generate Mode)
-Author `/app/work/deck_spec.json` (syntax in `$SKILL_DIR/examples/minimal_deck_spec.json`, `[EXAMPLE ONLY]`):
+Author `/app/work/deck_spec.json` (syntax in `$SKILL_DIR/examples/minimal_deck_spec.json`, `[EXAMPLE ONLY]`; supports `bullets`, aspect-locked `figure` + `caption`, native `table` with `headers`/`rows`, `source_citation`, and `speaker_notes`):
 ```bash
 python3 "$SKILL_DIR/scripts/generate_or_patch_deck.py" \
   --mode generate \

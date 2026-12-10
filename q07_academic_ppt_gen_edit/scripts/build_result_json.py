@@ -110,6 +110,8 @@ def main() -> int:
         "export_checks": {
             "audit_passed": audit_ok,
             "preview_mode": audit.get("render", {}).get("preview_mode", "none"),
+            "slide_count": audit.get("slide_count", 0),
+            "slides_with_notes": audit.get("slides_with_notes", 0),
             "issues": audit.get("issues", []),
             "warnings": audit.get("warnings", []),
         },
