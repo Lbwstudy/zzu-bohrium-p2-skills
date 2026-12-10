@@ -24,10 +24,10 @@ Graphical Abstract（图形摘要）需要在单页之内将科研工作的 **�
 1. **阶段 0 环境、期刊预设与输入探查 (`scripts/probe_env_and_case.py`)**：自动解析 `/input/case.json`、`task.md`、`environment/resources.yaml` 与真实输入文件（含 CSV/TSV 数据表预览与已有 SVG 探测），提取 `output_contract` 必需字段、自动判定“新建生成”或“源保真编辑”模式并推荐匹配期刊预设与中英文字体栈。
 2. **单页四要素图形摘要编译器 (`scripts/ga_ir_to_svg.py` + `references/ga_layout_presets.json` + `references/ga_design_grammar.md`)**：
    - **5 大期刊预设 + 3 套确定性版式**：支持 `Elsevier`（宽幅横版）、`Cell`（2×2 网格）、`Nature`、`ACS_TOC`、`Academic_CJK`，提供 `horizontal_4panel`、`grid_2x2`、`hero_top_bottom` 三种确定性布局与醒目方向过渡箭头（Chevron），确保相同输入稳定复现一致结构；
-   - **多模态科研视觉原语**：每个面板支持内嵌 **实体机制微图 (`entity_flow`)**（区分分子六边形、细胞椭圆、材料切角框、器件矩形、结果胶囊等 7 类图元及激活/抑制 T-bar/结合/不确定连线）、**真实数据绑定 SVG 微柱状图 (`bar_chart`)**（含误差棒、数值单位、显著性星号与 `--data-csv` 实时刷新）、**高对比 KPI 指标卡片 (`kpi_cards`)**、**按需比例尺 (`scale_bar`)** 及简洁要点；
-   - **色盲与灰度友好编码 + 同步图例**：采用 Okabe-Ito 明度阶梯配色，在 `layer-legend` 自动同步渲染图内实际出现的实体类型与数据分组，6 层标准语义 SVG（`layer-background` / `layer-panels` / `layer-diagrams` / `layer-charts` / `layer-annotations` / `layer-legend`），全部文字保持为可选中 `<text>`；同步生成 `traceability_map.json`。
+   - **多模态科研视觉原语与 V3 跨后端排版强化**：每个面板支持内嵌 **实体机制微图 (`entity_flow`)**（7 类图元自适应折行、显式矢量虚线子路径与末端裁切箭头）、**动态留白数据绑定 SVG 微柱状图 (`bar_chart`)**（自动按最长数值/星号宽度分配右边界，彻底防止数值贴边裁切，网格虚线全渲染器可见）、**自适应字号 KPI 指标卡片 (`kpi_cards`)**、**按需比例尺 (`scale_bar`)** 及简洁要点，并向后兼容 `sections`/`kpis`/`takeaways` 等字段别名；
+   - **色盲与灰度友好编码 + 形状匹配双语图例**：采用 Okabe-Ito 明度阶梯配色，全部 `<text>` 显式注入无衬线/中文字体栈（防止衬线回退），在 `layer-legend` 自动按中/英文语言与同形状迷你图元同步渲染实体与数据分组，6 层标准语义 SVG 可直接二次编辑并输出 `traceability_map.json`。
 3. **源保真 DOM 补丁器 (`scripts/svg_source_edit.py`)**：支持针对已有图形摘要 SVG 的定点修改（`update_text`、`add_annotation`、`update_style`、`delete_element`、`sync_legend`）与无 ID 第三方 SVG 的 `--text-replace` / `--color-map` 替换，内置 `geometry_sha256` 几何不变性校验与完整 `change_records.json` 记录。
-4. **图形摘要专属自动审计与多格式导出 (`scripts/render_and_audit_ga.py`) + 契约封包 (`scripts/build_result_json.py`)**：按 `rsvg-convert` → `inkscape` → `cairosvg` → `pymupdf` 优雅降级导出 `.pdf` 与 ≥300 DPI `.png`（按需 `.eps`/`.tiff`），并自动核查 **四要素完整性 (`FOUR_ELEMENT_COVERAGE`)、文本密度防拥挤 (`TEXT_DENSITY_CHECK`)、最小可读字号 (`MIN_FONT_SIZE_CHECK`)、零面板重叠、零画布裁切、图例同步、溯源覆盖率与 PNG 非空白校验**；最终无损保留 `case_id` 及全部 `output_contract` 字段写入 `/app/output/result.json` 并生成 `ga_provenance_report.md`。
+4. **图形摘要专属自动审计与多格式导出 (`scripts/render_and_audit_ga.py`) + 契约封包 (`scripts/build_result_json.py`)**：按 `rsvg-convert` → `inkscape` → `cairosvg` → `pymupdf` 优雅降级导出 `.pdf` 与 ≥300 DPI `.png`（按需 `.eps`/`.tiff`），并自动核查 **四要素完整性 (`FOUR_ELEMENT_COVERAGE`)、显式字体栈、柱状图数值防右裁切 (`BAR_LABEL_CLIP`)、文本密度防拥挤 (`TEXT_DENSITY_CHECK`)、最小可读字号 (`MIN_FONT_SIZE_CHECK`)、零面板重叠、零画布裁切、图例同步、溯源覆盖率与 PNG 非空白校验**；最终无损保留 `case_id` 及全部 `output_contract` 字段写入 `/app/output/result.json` 并生成 `ga_provenance_report.md`。
 
 ---
 

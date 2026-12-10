@@ -129,6 +129,7 @@ def audit_pathway_svg(svg_path: Path) -> dict[str, Any]:
     # Collect compartments & nodes
     comp_bboxes: dict[str, tuple[float, float, float, float]] = {}
     node_bboxes: list[tuple[str, tuple[float, float, float, float]]] = []
+    edge_label_pills: list[tuple[str, float, float, float, float]] = []
     used_entities: set[str] = set()
     used_interactions: set[str] = set()
     has_data_values = False
@@ -139,8 +140,16 @@ def audit_pathway_svg(svg_path: Path) -> dict[str, Any]:
     gene_italic_violations: list[str] = []
     receptor_docking_violations: list[str] = []
     inhibition_marker_violations: list[str] = []
+    texts_missing_font_family = 0
 
     for el in root.iter():
+        if local_name(el) == "text" and "".join(el.itertext()).strip():
+            if not el.attrib.get("font-family", "").strip():
+                texts_missing_font_family += 1
+        if el.attrib.get("data-edge-label-pill") == "true" and local_name(el) == "rect":
+            px, py = float(el.attrib["x"]), float(el.attrib["y"])
+            pw, ph = float(el.attrib["width"]), float(el.attrib["height"])
+            edge_label_pills.append((f"{px:.1f},{py:.1f}", px, py, px + pw, py + ph))
         cid = el.attrib.get("data-compartment-id")
         if cid:
             bb = parse_bbox(el.attrib.get("data-bbox", ""))
@@ -199,6 +208,19 @@ def audit_pathway_svg(svg_path: Path) -> dict[str, Any]:
     if overlaps:
         errors.append({"code": "NODE_OVERLAP", "pairs": overlaps})
 
+    label_node_overlaps = []
+    for pid, lx1, ly1, lx2, ly2 in edge_label_pills:
+        for nid, bb in node_bboxes:
+            ox = min(lx2, bb[0] + bb[2]) - max(lx1, bb[0])
+            oy = min(ly2, bb[1] + bb[3]) - max(ly1, bb[1])
+            if ox > 4.0 and oy > 4.0:
+                label_node_overlaps.append({"pill": pid, "node_id": nid, "overlap_px": [round(ox, 1), round(oy, 1)]})
+    if label_node_overlaps:
+        errors.append({"code": "LABEL_NODE_OVERLAP", "pairs": label_node_overlaps})
+
+    if texts_missing_font_family > 0:
+        warnings.append({"code": "EXPLICIT_FONT_FAMILY_MISSING", "count": texts_missing_font_family})
+
     if gene_italic_violations:
         errors.append({"code": "GENE_ITALIC_VIOLATION", "nodes": gene_italic_violations})
     if receptor_docking_violations:
@@ -206,17 +228,33 @@ def audit_pathway_svg(svg_path: Path) -> dict[str, Any]:
     if inhibition_marker_violations:
         errors.append({"code": "INHIBITION_NOT_TBAR", "edges": inhibition_marker_violations})
 
-    # Legend sync audit
+    # Legend sync & overflow audit
     legend_entities: set[str] = set()
     legend_interactions: set[str] = set()
+    legend_overflows: list[str] = []
     has_colorbar = False
     for el in root.iter():
         if el.attrib.get("data-legend-entity"):
             legend_entities.add(el.attrib["data-legend-entity"])
+            for ch in el:
+                if local_name(ch) == "text":
+                    tx = float(ch.attrib.get("x", "0"))
+                    tw = len("".join(ch.itertext())) * 6.0
+                    if tx + tw > vx + vw + 12.0:
+                        legend_overflows.append(el.attrib["data-legend-entity"])
         if el.attrib.get("data-legend-interaction"):
             legend_interactions.add(el.attrib["data-legend-interaction"])
+            for ch in el:
+                if local_name(ch) == "text":
+                    tx = float(ch.attrib.get("x", "0"))
+                    tw = len("".join(ch.itertext())) * 6.0
+                    if tx + tw > vx + vw + 12.0:
+                        legend_overflows.append(el.attrib["data-legend-interaction"])
         if el.attrib.get("data-legend-colorbar") == "true":
             has_colorbar = True
+
+    if legend_overflows:
+        errors.append({"code": "LEGEND_OVERFLOW", "items": legend_overflows})
 
     missing_leg_ent = sorted(used_entities - legend_entities)
     missing_leg_int = sorted(used_interactions - legend_interactions)
@@ -249,6 +287,8 @@ def audit_pathway_svg(svg_path: Path) -> dict[str, Any]:
             "gene_italic_ok": len(gene_italic_violations) == 0,
             "receptor_membrane_ok": len(receptor_docking_violations) == 0,
             "inhibition_tbar_ok": len(inhibition_marker_violations) == 0,
+            "edge_label_pill_count": len(edge_label_pills),
+            "label_node_overlap_count": len(label_node_overlaps),
             "legend_synced": not (missing_leg_ent or missing_leg_int or (has_data_values and not has_colorbar)),
             "has_expression_colorbar": has_colorbar,
         },
@@ -309,6 +349,8 @@ def export_svg(
             try:
                 import fitz  # type: ignore
 
+                if hasattr(fitz, "TOOLS"):
+                    fitz.TOOLS.mupdf_display_errors(False)
                 doc = fitz.open(str(svg_path))
                 out_pdf.write_bytes(doc.convert_to_pdf())
                 results["backends_used"]["pdf"] = "pymupdf"
@@ -344,6 +386,8 @@ def export_svg(
             try:
                 import fitz  # type: ignore
 
+                if hasattr(fitz, "TOOLS"):
+                    fitz.TOOLS.mupdf_display_errors(False)
                 doc = fitz.open(str(svg_path))
                 pix = doc[0].get_pixmap(dpi=dpi)
                 pix.save(str(out_png))

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SBGN-aligned biological mechanism & pathway IR -> layered editable SVG compiler (Q3).
+"""SBGN-aligned biological mechanism & pathway IR -> layered editable SVG compiler (Q3 V3).
 
 Stdlib-only CLI tool for biological-mechanism-pathway-skill (Challenge 3).
 Compiles a grounded biological pathway IR JSON into a publication-grade 6-layer SVG:
@@ -8,13 +8,14 @@ Compiles a grounded biological pathway IR JSON into a publication-grade 6-layer 
                         nested organelles, dashed nuclear envelope + DNA track)
   - layer-edges        (SBGN semantic arrows, explicit vector red blunt T-bar
                         inhibition, PTM badges, orthogonal outer-channel feedback
-                        loops, dashed translocation, pill-backed labels)
+                        loops, explicit dashed subpaths for PyMuPDF/librsvg parity,
+                        shared-port spreading, collision-free pill-backed labels)
   - layer-nodes        (distinct SBGN shapes: receptor straddling bilayer, italic gene,
                         complex with subunit chips, hexagon small_molecule, etc.,
                         plus PTM corner badges and diverging data-expression encoding)
   - layer-annotations  (title, subtitle, species badge)
-  - layer-legend       (data-driven entity + interaction legend + renderer-safe
-                        multi-step diverging expression colorbar)
+  - layer-legend       (auto-bilingual wrapping entity + interaction legend +
+                        renderer-safe multi-step diverging expression colorbar)
 
 Also emits traceability_map.json and supports live --data-csv expression binding.
 """
@@ -27,6 +28,7 @@ import html
 import json
 import math
 import sys
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +52,10 @@ PTM_COLORS: dict[str, tuple[str, str, str]] = {
 
 def esc(text: Any) -> str:
     return html.escape(str(text if text is not None else ""), quote=True)
+
+
+def count_cjk(text: str) -> int:
+    return sum(1 for ch in (text or "") if 0x2E80 <= ord(ch) <= 0x9FFF or 0xF900 <= ord(ch) <= 0xFAFF or 0xFF00 <= ord(ch) <= 0xFFEF)
 
 
 def text_visual_width(text: str, font_size: float) -> float:
@@ -122,6 +128,39 @@ def wrap_text(text: str, max_width: float, font_size: float, max_lines: int = 2)
     return lines[:max_lines]
 
 
+def normalize_pathway_ir(raw: dict[str, Any]) -> dict[str, Any]:
+    """Accept canonical Q3 IR fields and common schema aliases without mutating caller."""
+    ir = dict(raw)
+    nodes: list[dict[str, Any]] = []
+    for n in list(raw.get("nodes") or raw.get("entities") or []):
+        nn = dict(n)
+        if not nn.get("entity_type") and nn.get("type"):
+            nn["entity_type"] = nn["type"]
+        if not nn.get("compartment"):
+            nn["compartment"] = nn.get("location") or nn.get("zone") or "cytoplasm"
+        if nn.get("data_value") is None:
+            for alt in ("value", "log2fc", "log2FC"):
+                if nn.get(alt) is not None:
+                    nn["data_value"] = nn[alt]
+                    break
+        nodes.append(nn)
+
+    edges: list[dict[str, Any]] = []
+    for e in list(raw.get("edges") or raw.get("interactions") or []):
+        ne = dict(e)
+        if not ne.get("source") and ne.get("from"):
+            ne["source"] = ne["from"]
+        if not ne.get("target") and ne.get("to"):
+            ne["target"] = ne["to"]
+        if not ne.get("interaction"):
+            ne["interaction"] = ne.get("edge_type") or ne.get("relation") or ne.get("kind") or "activation"
+        edges.append(ne)
+
+    ir["nodes"] = nodes
+    ir["edges"] = edges
+    return ir
+
+
 def hex_to_rgb(hx: str) -> tuple[int, int, int]:
     hx = hx.strip().lstrip("#")
     if len(hx) == 3:
@@ -164,12 +203,110 @@ def contrast_text_color(bg_hex: str) -> str:
     return "#FFFFFF" if lum < 0.52 else "#0F172A"
 
 
+def sample_quad(p0: tuple[float, float], p1: tuple[float, float], p2: tuple[float, float], n: int = 10) -> list[tuple[float, float]]:
+    pts: list[tuple[float, float]] = []
+    for k in range(1, n + 1):
+        t = k / n
+        mt = 1.0 - t
+        x = mt * mt * p0[0] + 2.0 * mt * t * p1[0] + t * t * p2[0]
+        y = mt * mt * p0[1] + 2.0 * mt * t * p1[1] + t * t * p2[1]
+        pts.append((x, y))
+    return pts
+
+
+def sample_cubic(
+    p0: tuple[float, float],
+    p1: tuple[float, float],
+    p2: tuple[float, float],
+    p3: tuple[float, float],
+    n: int = 24,
+) -> list[tuple[float, float]]:
+    pts: list[tuple[float, float]] = [p0]
+    for k in range(1, n + 1):
+        t = k / n
+        mt = 1.0 - t
+        x = (mt**3) * p0[0] + 3.0 * (mt**2) * t * p1[0] + 3.0 * mt * (t**2) * p2[0] + (t**3) * p3[0]
+        y = (mt**3) * p0[1] + 3.0 * (mt**2) * t * p1[1] + 3.0 * mt * (t**2) * p2[1] + (t**3) * p3[1]
+        pts.append((x, y))
+    return pts
+
+
+def rounded_rect_pts(x: float, y: float, w: float, h: float, rx: float, steps: int = 4) -> list[tuple[float, float]]:
+    r = min(rx, w / 2.0, h / 2.0)
+    pts: list[tuple[float, float]] = [(x + r, y), (x + w - r, y)]
+    for k in range(1, steps + 1):
+        a = -math.pi / 2 + (math.pi / 2) * (k / steps)
+        pts.append((x + w - r + r * math.cos(a), y + r + r * math.sin(a)))
+    pts.append((x + w, y + h - r))
+    for k in range(1, steps + 1):
+        a = 0.0 + (math.pi / 2) * (k / steps)
+        pts.append((x + w - r + r * math.cos(a), y + h - r + r * math.sin(a)))
+    pts.append((x + r, y + h))
+    for k in range(1, steps + 1):
+        a = math.pi / 2 + (math.pi / 2) * (k / steps)
+        pts.append((x + r + r * math.cos(a), y + h - r + r * math.sin(a)))
+    pts.append((x, y + r))
+    for k in range(1, steps + 1):
+        a = math.pi + (math.pi / 2) * (k / steps)
+        pts.append((x + r + r * math.cos(a), y + r + r * math.sin(a)))
+    return pts
+
+
+def polyline_to_path_d(pts: list[tuple[float, float]], dash_spec: str = "") -> str:
+    """Convert polyline into solid or explicit-subpath dashed SVG path `d` (100% PyMuPDF/librsvg parity)."""
+    if len(pts) < 2:
+        return ""
+    pattern: list[float] = []
+    if dash_spec and dash_spec.strip():
+        for tok in dash_spec.replace(" ", ",").split(","):
+            tok = tok.strip()
+            if tok:
+                try:
+                    val = float(tok)
+                    if val > 0:
+                        pattern.append(val)
+                except ValueError:
+                    pass
+    if len(pattern) == 1:
+        pattern = [pattern[0], pattern[0]]
+
+    if not pattern:
+        return "M " + " L ".join(f"{px:.1f},{py:.1f}" for px, py in pts)
+
+    subpaths: list[str] = []
+    pat_idx = 0
+    rem = pattern[0]
+    drawing = True
+
+    for i in range(len(pts) - 1):
+        x1, y1 = pts[i]
+        x2, y2 = pts[i + 1]
+        seg_len = math.hypot(x2 - x1, y2 - y1)
+        if seg_len < 1e-4:
+            continue
+        ux, uy = (x2 - x1) / seg_len, (y2 - y1) / seg_len
+        pos = 0.0
+        while pos < seg_len - 1e-4:
+            step = min(rem, seg_len - pos)
+            sx, sy = x1 + ux * pos, y1 + uy * pos
+            ex, ey = x1 + ux * (pos + step), y1 + uy * (pos + step)
+            if drawing and step >= 0.4:
+                subpaths.append(f"M {sx:.1f},{sy:.1f} L {ex:.1f},{ey:.1f}")
+            pos += step
+            rem -= step
+            if rem <= 1e-4:
+                pat_idx = (pat_idx + 1) % len(pattern)
+                rem = pattern[pat_idx]
+                drawing = (pat_idx % 2 == 0)
+
+    return " ".join(subpaths) if subpaths else f"M {pts[0][0]:.1f},{pts[0][1]:.1f} L {pts[-1][0]:.1f},{pts[-1][1]:.1f}"
+
+
 def render_endpoint_glyph(marker_name: str, x: float, y: float, angle_rad: float, color: str) -> str:
     """Render explicit vector arrowhead / blunt T-bar / binding dot so EVERY SVG engine displays it crisply."""
     ca = math.cos(angle_rad)
     sa = math.sin(angle_rad)
     if marker_name == "marker-tbar":
-        # Perpendicular blunt T-bar at (x, y)
         px = -sa * 6.5
         py = ca * 6.5
         return (
@@ -181,7 +318,6 @@ def render_endpoint_glyph(marker_name: str, x: float, y: float, angle_rad: float
             f'      <circle cx="{x:.1f}" cy="{y:.1f}" r="4.0" fill="{esc(color)}" stroke="#FFFFFF" stroke-width="1.0"/>'
         )
     if marker_name == "arrow-uncertain":
-        # Open chevron arrow
         bx = x - ca * 9.0
         by = y - sa * 9.0
         px = -sa * 4.8
@@ -190,7 +326,6 @@ def render_endpoint_glyph(marker_name: str, x: float, y: float, angle_rad: float
             f'      <polyline points="{bx + px:.1f},{by + py:.1f} {x:.1f},{y:.1f} {bx - px:.1f},{by - py:.1f}" '
             f'fill="none" stroke="{esc(color)}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>'
         )
-    # Filled sharp scientific arrowhead pointing along angle_rad with tip at (x, y)
     bx = x - ca * 10.0
     by = y - sa * 10.0
     nx = x - ca * 7.2
@@ -201,29 +336,67 @@ def render_endpoint_glyph(marker_name: str, x: float, y: float, angle_rad: float
     return f'      <polygon points="{pts}" fill="{esc(color)}"/>'
 
 
+def rect_overlap_area(ax1: float, ay1: float, ax2: float, ay2: float, bx1: float, by1: float, bx2: float, by2: float) -> float:
+    ox = min(ax2, bx2) - max(ax1, bx1)
+    oy = min(ay2, by2) - max(ay1, by1)
+    return ox * oy if (ox > 0 and oy > 0) else 0.0
+
+
 def render_label_pill(
-    text: str, cx: float, cy: float, font_size: float, anchor: str = "middle", text_id: str = ""
+    text: str,
+    cx: float,
+    cy: float,
+    font_size: float,
+    font_family: str,
+    canvas_w: float,
+    node_obstacles: list[tuple[float, float, float, float]],
+    placed_pills: list[tuple[float, float, float, float]],
+    anchor: str = "middle",
+    text_id: str = "",
 ) -> list[str]:
-    """Render readable edge label with an explicit white pill behind it (renderer-universal)."""
+    """Render collision-free edge label with explicit white pill behind it (renderer-universal)."""
     tw = text_visual_width(text, font_size)
-    pw = tw + 10.0
-    ph = font_size + 5.0
-    if anchor == "end":
-        rx = cx - pw + 3.0
-        tx = cx - 2.0
-    elif anchor == "start":
-        rx = cx - 3.0
-        tx = cx + 2.0
-    else:
-        rx = cx - pw / 2.0
-        tx = cx
-    ry = cy - ph / 2.0
+    pw = tw + 11.0
+    ph = font_size + 5.5
+
+    def rect_for(cx_c: float, cy_c: float) -> tuple[float, float, float]:
+        if anchor == "end":
+            rx = cx_c - pw + 3.0
+        elif anchor == "start":
+            rx = cx_c - 3.0
+        else:
+            rx = cx_c - pw / 2.0
+        rx = max(10.0, min(canvas_w - pw - 10.0, rx))
+        ry = cy_c - ph / 2.0
+        tx = (rx + pw - 5.5) if anchor == "end" else ((rx + 5.5) if anchor == "start" else (rx + pw / 2.0))
+        return rx, ry, tx
+
+    cands = [
+        (cx, cy),
+        (cx, cy - 13.0),
+        (cx, cy + 13.0),
+        (cx - 18.0, cy),
+        (cx + 18.0, cy),
+        (cx, cy - 24.0),
+        (cx, cy + 24.0),
+    ]
+
+    def score(pt: tuple[float, float]) -> tuple[float, float, float]:
+        rx, ry, _ = rect_for(pt[0], pt[1])
+        obs = sum(rect_overlap_area(rx, ry, rx + pw, ry + ph, ox1, oy1, ox2, oy2) for ox1, oy1, ox2, oy2 in node_obstacles)
+        pil = sum(rect_overlap_area(rx - 2, ry - 2, rx + pw + 2, ry + ph + 2, px1, py1, px2, py2) for px1, py1, px2, py2 in placed_pills)
+        dist = math.hypot(pt[0] - cx, pt[1] - cy)
+        return (round(obs + pil, 1), round(obs, 1), round(dist, 1))
+
+    best_cx, best_cy = min(cands, key=score)
+    rx, ry, tx = rect_for(best_cx, best_cy)
+    placed_pills.append((rx, ry, rx + pw, ry + ph))
     tid_attr = f' id="{esc(text_id)}"' if text_id else ""
     return [
-        f'      <rect x="{rx:.1f}" y="{ry:.1f}" width="{pw:.1f}" height="{ph:.1f}" rx="3.5" '
-        f'fill="#FFFFFF" fill-opacity="0.93" stroke="#E2E8F0" stroke-width="0.6"/>',
-        f'      <text{tid_attr} x="{tx:.1f}" y="{cy + font_size * 0.34:.1f}" text-anchor="{anchor}" '
-        f'font-size="{font_size:.1f}" font-weight="600" fill="#1E293B">{esc(text)}</text>',
+        f'      <rect data-edge-label-pill="true" x="{rx:.1f}" y="{ry:.1f}" width="{pw:.1f}" height="{ph:.1f}" rx="3.5" '
+        f'fill="#FFFFFF" fill-opacity="0.95" stroke="#CBD5E1" stroke-width="0.7"/>',
+        f'      <text{tid_attr} x="{tx:.1f}" y="{best_cy + font_size * 0.34:.1f}" text-anchor="{anchor}" '
+        f'font-family="{esc(font_family)}" font-size="{font_size:.1f}" font-weight="600" fill="#1E293B">{esc(text)}</text>',
     ]
 
 
@@ -300,8 +473,11 @@ def build_defs(font_family: str) -> str:
   </defs>"""
 
 
-def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str) -> tuple[str, dict[str, Any]]:
-    preset_name = ir.get("preset", "Nature")
+def compile_pathway(raw_ir: dict[str, Any], styles: dict[str, Any], font_family: str) -> tuple[str, dict[str, Any]]:
+    font_family = (font_family or DEFAULT_FONT_STACK).replace('"', "'")
+    ir = normalize_pathway_ir(raw_ir)
+
+    preset_name = str(ir.get("preset", "Nature"))
     presets = styles.get("journal_presets", {})
     preset = presets.get(preset_name) or presets.get("Nature") or {}
 
@@ -322,6 +498,13 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
     nodes: list[dict[str, Any]] = list(ir.get("nodes", []))
     edges: list[dict[str, Any]] = list(ir.get("edges", []))
 
+    title = str(ir.get("title", "Biological Mechanism & Signaling Pathway"))
+    subtitle = str(ir.get("subtitle", ""))
+    lang_pref = str(ir.get("language", "")).strip().lower()
+    if lang_pref not in ("zh", "en"):
+        cjk_tot = count_cjk(title) + sum(count_cjk(str(n.get("label", ""))) for n in nodes)
+        lang_pref = "zh" if (cjk_tot >= 4 or preset_name == "Academic_CJK") else "en"
+
     has_any_data_val = any(n.get("data_value") is not None for n in nodes)
     data_enabled = bool(data_enc.get("enabled", has_any_data_val)) and has_any_data_val
     vmin = float(data_enc.get("vmin", cmap.get("default_vmin", -2.0)))
@@ -341,9 +524,10 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
         if cid not in seen_comp_ids:
             seen_comp_ids.add(cid)
             st = comp_styles.get(cid, {})
-            comp_list.append({"id": cid, "label": st.get("label_en", cid.replace("_", " ").title())})
+            lbl_key = "label_zh" if lang_pref == "zh" else "label_en"
+            comp_list.append({"id": cid, "label": st.get(lbl_key) or st.get("label_en", cid.replace("_", " ").title())})
     if not comp_list:
-        comp_list = [{"id": "cytoplasm", "label": "Cytoplasm"}]
+        comp_list = [{"id": "cytoplasm", "label": "细胞质" if lang_pref == "zh" else "Cytoplasm"}]
 
     organelle_ids = {"mitochondria", "er_golgi", "endosome_lysosome"}
     has_cyto = any(c["id"] == "cytoplasm" for c in comp_list)
@@ -379,11 +563,11 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
             max_cols = max(max_cols, max(int(n.get("col", i)) for i, n in enumerate(bn)) + 1)
 
     feedback_edges = [e for e in edges if str(e.get("interaction", "")).startswith("feedback_")]
-    right_channel_w = 112.0 if feedback_edges else 34.0
+    right_channel_w = 142.0 if feedback_edges else 34.0
     left_margin = 34.0
     label_strip_w = 132.0
 
-    # Node sizing (giving complexes with expression badges plenty of vertical breathing room)
+    # Node sizing
     node_dims: dict[str, tuple[float, float]] = {}
     for n in nodes:
         nid = str(n["id"])
@@ -416,7 +600,7 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
     content_left = left_margin + label_strip_w + 18.0
     content_w = max(col_slot_w * max_cols, 760.0)
     canvas_w = max(
-        float(preset.get("canvas_width_px", 1120)),
+        float(preset.get("canvas_width_px", 1140)),
         math.ceil(content_left + content_w + right_channel_w + 20.0),
     )
     band_x = left_margin
@@ -462,7 +646,7 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
             continue
 
         top_pad = 30.0
-        row_gap = 56.0
+        row_gap = 58.0
         bottom_pad = 38.0 if cid == "nucleus" else 28.0
         row_heights = {
             r: max((node_dims[str(n["id"])][1] for n in rows_map.get(r, [])), default=54.0)
@@ -518,18 +702,46 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
     used_entities = list(dict.fromkeys(str(n.get("entity_type", "protein")) for n in nodes))
     used_interactions = list(dict.fromkeys(str(e.get("interaction", "activation")) for e in edges))
 
+    # Pre-layout wrapping legend rows so legend NEVER overflows canvas_w
+    leg_w = canvas_w - 2 * left_margin
+    leg_lbl_key = "label_zh" if lang_pref == "zh" else "label_en"
+    ent_placed: list[tuple[str, float, float, str]] = []
+    ex_c, ey_row = left_margin + 16.0, 0.0
+    for et in used_entities:
+        est = ent_styles.get(et, {})
+        elbl = str(est.get(leg_lbl_key) or est.get("label_en") or et.title())
+        iw = max(120.0, text_visual_width(elbl, legend_size) + 42.0)
+        if ex_c > left_margin + 16.0 and (ex_c + iw) > (left_margin + leg_w - 14.0):
+            ex_c = left_margin + 16.0
+            ey_row += 24.0
+        ent_placed.append((et, ex_c, ey_row, elbl))
+        ex_c += iw
+    ent_rows_h = ey_row + 26.0
+
+    int_placed: list[tuple[str, float, float, str]] = []
+    ix_c, iy_row = left_margin + 16.0, 0.0
+    for it in used_interactions:
+        ist = int_styles.get(it, {})
+        ilbl = str(ist.get(leg_lbl_key) or ist.get("label_en") or it.replace("_", " ").title())
+        iw = max(130.0, text_visual_width(ilbl, legend_size) + 50.0)
+        if ix_c > left_margin + 16.0 and (ix_c + iw) > (left_margin + leg_w - 14.0):
+            ix_c = left_margin + 16.0
+            iy_row += 24.0
+        int_placed.append((it, ix_c, iy_row, ilbl))
+        ix_c += iw
+    int_rows_h = iy_row + 26.0
+
     legend_y = cur_y + 6.0
-    legend_rows = 2 + (1 if data_enabled else 0)
-    legend_h = 34.0 + legend_rows * 27.0 + 12.0
+    legend_h = 34.0 + ent_rows_h + int_rows_h + (30.0 if data_enabled else 6.0)
     canvas_h = max(float(preset.get("min_canvas_height_px", 680)), math.ceil(legend_y + legend_h + 24.0))
 
     # --- SVG Assembly ---
     svg_parts: list[str] = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{int(canvas_w)}" height="{int(canvas_h)}" '
-        f'viewBox="0 0 {int(canvas_w)} {int(canvas_h)}" '
+        f'viewBox="0 0 {int(canvas_w)} {int(canvas_h)}" font-family="{esc(font_family)}" '
         f'data-skill="biological-mechanism-pathway-skill" data-species="{esc(species)}" '
-        f'data-preset="{esc(preset_name)}">',
+        f'data-preset="{esc(preset_name)}" data-language="{esc(lang_pref)}">',
         f'  <metadata><pathway-meta skill="biological-mechanism-pathway-skill" species="{esc(species)}" preset="{esc(preset_name)}" nodes="{len(nodes)}" edges="{len(edges)}"/></metadata>',
         build_defs(font_family),
     ]
@@ -546,12 +758,11 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
         cid = comp["id"]
         rect = band_rects[cid]
         st = comp_styles.get(cid, {})
-        label = str(comp.get("label") or st.get("label_en") or cid.title())
+        label = str(comp.get("label") or st.get(leg_lbl_key) or st.get("label_en") or cid.title())
         fill = st.get("fill", "#F8FAFC")
         stroke = st.get("stroke", "#CBD5E1")
         lcolor = st.get("label_color", "#334155")
         dash = st.get("stroke_dasharray", "")
-        dash_attr = f' stroke-dasharray="{esc(dash)}"' if dash else ""
         x, y, w, h = rect["x"], rect["y"], rect["w"], rect["h"]
 
         svg_parts.append(f'    <g id="compartment-{esc(cid)}" data-compartment-id="{esc(cid)}" data-bbox="{x},{y},{w},{h}">')
@@ -578,35 +789,37 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
                 tid_attr = f' id="compartment-{esc(cid)}-label"' if li == 0 else ""
                 svg_parts.append(
                     f'      <text{tid_attr} x="{x + 10 + (label_strip_w - 10)/2:.1f}" y="{start_ly + li * 12.0:.1f}" '
-                    f'text-anchor="middle" font-size="{comp_label_size - 1.2:.1f}" font-weight="700" fill="{esc(lcolor)}">{esc(line)}</text>'
+                    f'text-anchor="middle" font-family="{esc(font_family)}" font-size="{comp_label_size - 1.2:.1f}" font-weight="700" fill="{esc(lcolor)}">{esc(line)}</text>'
                 )
         elif cid == "nucleus":
-            svg_parts.append(
-                f'      <rect id="compartment-{esc(cid)}-bg" x="{x}" y="{y}" width="{w}" height="{h}" rx="18" '
-                f'fill="{esc(fill)}" stroke="{esc(stroke)}" stroke-width="2.0"{dash_attr}/>'
-            )
-            svg_parts.append(
-                f'      <rect x="{x + 5}" y="{y + 5}" width="{w - 10}" height="{h - 10}" rx="14" '
-                f'fill="none" stroke="{esc(stroke)}" stroke-width="1.0" stroke-opacity="0.55" stroke-dasharray="4,4"/>'
-            )
+            svg_parts.append(f'      <rect id="compartment-{esc(cid)}-bg" x="{x}" y="{y}" width="{w}" height="{h}" rx="18" fill="{esc(fill)}" stroke="none"/>')
+            outer_d = polyline_to_path_d(rounded_rect_pts(x, y, w, h, 18.0), dash or "7,4")
+            inner_d = polyline_to_path_d(rounded_rect_pts(x + 5, y + 5, w - 10, h - 10, 14.0), "4,4")
+            svg_parts.append(f'      <path d="{outer_d}" fill="none" stroke="{esc(stroke)}" stroke-width="2.0" stroke-linecap="round"/>')
+            svg_parts.append(f'      <path d="{inner_d}" fill="none" stroke="{esc(stroke)}" stroke-width="1.0" stroke-opacity="0.55" stroke-linecap="round"/>')
             if any(str(n.get("compartment")) == "nucleus" and str(n.get("entity_type")) == "gene" for n in nodes):
                 dna_y = y + h - 18.0
                 svg_parts.append(f'      <line x1="{usable_left}" y1="{dna_y:.1f}" x2="{x + w - 28:.1f}" y2="{dna_y:.1f}" stroke="#6D56A6" stroke-width="2.0" stroke-opacity="0.45"/>')
-                svg_parts.append(f'      <line x1="{usable_left}" y1="{dna_y + 4:.1f}" x2="{x + w - 28:.1f}" y2="{dna_y + 4:.1f}" stroke="#6D56A6" stroke-width="1.2" stroke-dasharray="3,3" stroke-opacity="0.45"/>')
-                svg_parts.append(f'      <text x="{usable_left + 4:.1f}" y="{dna_y - 4:.1f}" font-size="8.2" font-style="italic" fill="#5B4494">DNA / Chromatin Promoter Region</text>')
+                dna_d = polyline_to_path_d([(usable_left, dna_y + 4.0), (x + w - 28.0, dna_y + 4.0)], "3,3")
+                svg_parts.append(f'      <path d="{dna_d}" fill="none" stroke="#6D56A6" stroke-width="1.2" stroke-opacity="0.45"/>')
+                dna_lbl = "DNA / 染色质启动子区" if lang_pref == "zh" else "DNA / Chromatin Promoter Region"
+                svg_parts.append(f'      <text x="{usable_left + 4:.1f}" y="{dna_y - 4:.1f}" font-family="{esc(font_family)}" font-size="8.2" font-style="italic" fill="#5B4494">{esc(dna_lbl)}</text>')
             lbl_lines = wrap_text(label, label_strip_w - 18, comp_label_size, max_lines=2)
             for li, line in enumerate(lbl_lines):
                 tid_attr = f' id="compartment-{esc(cid)}-label"' if li == 0 else ""
-                svg_parts.append(f'      <text{tid_attr} x="{x + 16}" y="{y + 24 + li * 14:.1f}" font-size="{comp_label_size:.1f}" font-weight="700" fill="{esc(lcolor)}">{esc(line)}</text>')
+                svg_parts.append(f'      <text{tid_attr} x="{x + 16}" y="{y + 24 + li * 14:.1f}" font-family="{esc(font_family)}" font-size="{comp_label_size:.1f}" font-weight="700" fill="{esc(lcolor)}">{esc(line)}</text>')
         else:
             svg_parts.append(
                 f'      <rect id="compartment-{esc(cid)}-bg" x="{x}" y="{y}" width="{w}" height="{h}" rx="12" '
-                f'fill="{esc(fill)}" stroke="{esc(stroke)}" stroke-width="1.3"{dash_attr}/>'
+                f'fill="{esc(fill)}" stroke="{"none" if dash else esc(stroke)}" stroke-width="1.3"/>'
             )
+            if dash:
+                c_d = polyline_to_path_d(rounded_rect_pts(x, y, w, h, 12.0), dash)
+                svg_parts.append(f'      <path d="{c_d}" fill="none" stroke="{esc(stroke)}" stroke-width="1.3" stroke-linecap="round"/>')
             lbl_lines = wrap_text(label, label_strip_w - 16, comp_label_size, max_lines=2)
             for li, line in enumerate(lbl_lines):
                 tid_attr = f' id="compartment-{esc(cid)}-label"' if li == 0 else ""
-                svg_parts.append(f'      <text{tid_attr} x="{x + 14}" y="{y + 22 + li * 14:.1f}" font-size="{comp_label_size:.1f}" font-weight="700" fill="{esc(lcolor)}">{esc(line)}</text>')
+                svg_parts.append(f'      <text{tid_attr} x="{x + 14}" y="{y + 22 + li * 14:.1f}" font-family="{esc(font_family)}" font-size="{comp_label_size:.1f}" font-weight="700" fill="{esc(lcolor)}">{esc(line)}</text>')
         svg_parts.append("    </g>")
 
     for nc in nested_comps:
@@ -615,17 +828,53 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
             continue
         r = nested_rects[ncid]
         st = comp_styles.get(ncid, {})
-        label = str(nc.get("label") or st.get("label_en") or ncid.title())
+        label = str(nc.get("label") or st.get(leg_lbl_key) or st.get("label_en") or ncid.title())
         x, y, w, h = r["x"], r["y"], r["w"], r["h"]
         svg_parts.append(f'    <g id="compartment-{esc(ncid)}" data-compartment-id="{esc(ncid)}" data-parent="{esc(nc.get("parent_id", "cytoplasm"))}" data-bbox="{x},{y},{w},{h}">')
         svg_parts.append(f'      <rect id="compartment-{esc(ncid)}-bg" x="{x}" y="{y}" width="{w}" height="{h}" rx="16" fill="{esc(st.get("fill", "#FFF3E8"))}" stroke="{esc(st.get("stroke", "#D96B27"))}" stroke-width="1.6"/>')
         if ncid == "mitochondria":
-            svg_parts.append(f'      <rect x="{x + 5}" y="{y + 5}" width="{w - 10}" height="{h - 10}" rx="12" fill="none" stroke="{esc(st.get("inner_stroke", "#E89A63"))}" stroke-width="1.1" stroke-dasharray="5,3"/>')
-        svg_parts.append(f'      <text id="compartment-{esc(ncid)}-label" x="{x + 12}" y="{y + 16}" font-size="{comp_label_size - 1.2:.1f}" font-weight="700" fill="{esc(st.get("label_color", "#8C3B0B"))}">{esc(label)}</text>')
+            in_d = polyline_to_path_d(rounded_rect_pts(x + 5, y + 5, w - 10, h - 10, 12.0), "5,3")
+            svg_parts.append(f'      <path d="{in_d}" fill="none" stroke="{esc(st.get("inner_stroke", "#E89A63"))}" stroke-width="1.1" stroke-linecap="round"/>')
+        svg_parts.append(f'      <text id="compartment-{esc(ncid)}-label" x="{x + 12}" y="{y + 16}" font-family="{esc(font_family)}" font-size="{comp_label_size - 1.2:.1f}" font-weight="700" fill="{esc(st.get("label_color", "#8C3B0B"))}">{esc(label)}</text>')
         svg_parts.append("    </g>")
     svg_parts.append("  </g>")
 
-    # 3. Layer: edges (explicit vector arrowheads/T-bars + pill-backed labels + non-crossing outer feedback channel)
+    # Pre-scan edge port buckets so multiple edges targeting the same node face never overlap
+    in_edge_buckets: dict[tuple[str, str], list[int]] = defaultdict(list)
+    edge_target_sides: list[str] = []
+    for e_idx, edge in enumerate(edges):
+        src_id, tgt_id = str(edge.get("source", "")), str(edge.get("target", ""))
+        inter = str(edge.get("interaction", "activation"))
+        if src_id not in node_pos or tgt_id not in node_pos:
+            edge_target_sides.append("top")
+            continue
+        sp, tp = node_pos[src_id], node_pos[tgt_id]
+        dx, dy = tp["cx"] - sp["cx"], tp["cy"] - sp["cy"]
+        if inter.startswith("feedback_"):
+            side = "top"
+        elif abs(dy) < 28.0:
+            side = "left" if dx >= 0 else "right"
+        else:
+            side = "top" if dy > 0 else "bottom"
+        edge_target_sides.append(side)
+        in_edge_buckets[(tgt_id, side)].append(e_idx)
+
+    def target_spread(tgt_id: str, side: str, e_idx: int) -> float:
+        b = in_edge_buckets.get((tgt_id, side), [])
+        n = len(b)
+        if n <= 1:
+            return 0.0
+        pos = b.index(e_idx)
+        span = min(0.50, 0.24 * (n - 1))
+        return -span / 2.0 + (span * pos / (n - 1))
+
+    node_obstacles = [
+        (p["x"] - 4.0, p["y"] - 4.0, p["x"] + p["w"] + 4.0, p["y"] + p["h"] + 4.0)
+        for p in node_pos.values()
+    ]
+    placed_pills: list[tuple[float, float, float, float]] = []
+
+    # 3. Layer: edges (explicit dashed subpaths + shared-port spreading + vector glyphs + collision-free pills)
     svg_parts.append('  <g id="layer-edges">')
     feedback_lane = 0
     for e_idx, edge in enumerate(edges):
@@ -652,64 +901,75 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
 
         dx = tp["cx"] - sp["cx"]
         dy = tp["cy"] - sp["cy"]
+        tside = edge_target_sides[e_idx]
+        spread = target_spread(tgt_id, tside, e_idx)
+        trim_end = 5.5 if m_end.startswith("arrow-") else 0.0
 
         if inter.startswith("feedback_"):
-            # Clean orthogonal outer-right channel -> top lane -> into target top border (zero node crossing!)
-            ch_x = band_x + band_w + 30.0 + feedback_lane * 26.0
-            top_lane_y = tp["y"] - 16.0 - feedback_lane * 10.0
+            ch_x = band_x + band_w + 34.0 + feedback_lane * 28.0
+            top_lane_y = tp["y"] - 18.0 - feedback_lane * 10.0
             feedback_lane += 1
             x1, y1 = sp["x"] + sp["w"], sp["cy"]
-            x2, y2 = tp["cx"] + tp["w"] * 0.18, tp["y"] - 3.0
-            d_path = (
-                f"M {x1:.1f} {y1:.1f} "
-                f"L {ch_x - 10:.1f} {y1:.1f} Q {ch_x:.1f} {y1:.1f} {ch_x:.1f} {y1 - 10:.1f} "
-                f"L {ch_x:.1f} {top_lane_y + 10:.1f} Q {ch_x:.1f} {top_lane_y:.1f} {ch_x - 10:.1f} {top_lane_y:.1f} "
-                f"L {x2 + 10:.1f} {top_lane_y:.1f} Q {x2:.1f} {top_lane_y:.1f} {x2:.1f} {top_lane_y + 10:.1f} "
-                f"L {x2:.1f} {y2:.1f}"
-            )
+            x2 = tp["cx"] + (spread * tp["w"] if spread != 0.0 else tp["w"] * 0.24)
+            y2 = tp["y"] - 3.0
+            pts: list[tuple[float, float]] = [(x1, y1), (ch_x - 10.0, y1)]
+            pts.extend(sample_quad((ch_x - 10.0, y1), (ch_x, y1), (ch_x, y1 - 10.0)))
+            pts.append((ch_x, top_lane_y + 10.0))
+            pts.extend(sample_quad((ch_x, top_lane_y + 10.0), (ch_x, top_lane_y), (ch_x - 10.0, top_lane_y)))
+            pts.append((x2 + 10.0, top_lane_y))
+            pts.extend(sample_quad((x2 + 10.0, top_lane_y), (x2, top_lane_y), (x2, top_lane_y + 10.0)))
+            pts.append((x2, y2 - trim_end))
+            d_path = polyline_to_path_d(pts, dash)
             start_angle = 0.0
-            end_angle = math.pi / 2.0  # pointing straight down into target top edge
-            lx = ch_x
+            end_angle = math.pi / 2.0
+            lx = min(ch_x, canvas_w - 58.0)
             ly = (y1 + top_lane_y) / 2.0
             label_anchor = "middle"
         elif abs(dy) < 28.0:
+            y_off = spread * tp["h"]
             if dx >= 0:
                 x1, y1 = sp["x"] + sp["w"], sp["cy"]
-                x2, y2 = tp["x"] - 3.0, tp["cy"]
+                x2, y2 = tp["x"] - 3.0, tp["cy"] + y_off
                 start_angle = 0.0
                 end_angle = 0.0
+                end_x = x2 - trim_end
             else:
                 x1, y1 = sp["x"], sp["cy"]
-                x2, y2 = tp["x"] + tp["w"] + 3.0, tp["cy"]
+                x2, y2 = tp["x"] + tp["w"] + 3.0, tp["cy"] + y_off
                 start_angle = math.pi
                 end_angle = math.pi
-            mx = (x1 + x2) / 2.0
-            my = (y1 + y2) / 2.0
-            d_path = f"M {x1:.1f} {y1:.1f} L {x2:.1f} {y2:.1f}"
-            lx, ly = mx, my - 12.0
+                end_x = x2 + trim_end
+            d_path = polyline_to_path_d([(x1, y1), (end_x, y2)], dash)
+            lx, ly = (x1 + x2) / 2.0, (y1 + y2) / 2.0 - 12.0
             label_anchor = "middle"
         else:
+            x_off = spread * tp["w"]
             if dy > 0:
                 x1 = sp["cx"] + max(-sp["w"] * 0.25, min(sp["w"] * 0.25, dx * 0.14))
                 y1 = sp["y"] + sp["h"]
-                x2 = tp["cx"] - max(-tp["w"] * 0.25, min(tp["w"] * 0.25, dx * 0.14))
+                x2 = tp["cx"] - max(-tp["w"] * 0.25, min(tp["w"] * 0.25, dx * 0.14)) + x_off
                 y2 = tp["y"] - 3.0
+                end_y = y2 - trim_end
             else:
                 x1 = sp["cx"] + max(-sp["w"] * 0.25, min(sp["w"] * 0.25, dx * 0.14))
                 y1 = sp["y"]
-                x2 = tp["cx"] - max(-tp["w"] * 0.25, min(tp["w"] * 0.25, dx * 0.14))
+                x2 = tp["cx"] - max(-tp["w"] * 0.25, min(tp["w"] * 0.25, dx * 0.14)) + x_off
                 y2 = tp["y"] + tp["h"] + 3.0
+                end_y = y2 + trim_end
             cy1 = y1 + (y2 - y1) * 0.45
             cy2 = y2 - (y2 - y1) * 0.45
-            d_path = f"M {x1:.1f} {y1:.1f} C {x1:.1f} {cy1:.1f}, {x2:.1f} {cy2:.1f}, {x2:.1f} {y2:.1f}"
-            # Tangent at start (x1, y1)->(x1, cy1) and end (x2, cy2)->(x2, y2)
+            if dash:
+                pts_c = sample_cubic((x1, y1), (x1, cy1), (x2, cy2), (x2, end_y), n=24)
+                d_path = polyline_to_path_d(pts_c, dash)
+            else:
+                d_path = f"M {x1:.1f} {y1:.1f} C {x1:.1f} {cy1:.1f}, {x2:.1f} {cy2:.1f}, {x2:.1f} {end_y:.1f}"
             start_angle = math.atan2(cy1 - y1, 0.0)
             end_angle = math.atan2(y2 - cy2, 0.0)
             lx = (x1 + x2) / 2.0
             ly = (y1 + y2) / 2.0
             label_anchor = "middle"
 
-        dash_attr = f' stroke-dasharray="{esc(dash)}"' if dash else ""
+        dash_attr = f' data-dasharray="{esc(dash)}"' if dash else ""
         svg_parts.append(
             f'    <g id="edge-{esc(eid)}" data-edge-id="{esc(eid)}" data-source="{esc(src_id)}" '
             f'data-target="{esc(tgt_id)}" data-interaction="{esc(inter)}" '
@@ -729,22 +989,27 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
             bfill = ist.get("badge_fill", "#FFFFFF")
             bstroke = ist.get("badge_stroke", stroke)
             bw = max(21.0, text_visual_width(badge, 8.2) + 10.0)
-            bx = lx - bw / 2.0
+            bx = max(10.0, min(canvas_w - bw - 10.0, lx - bw / 2.0))
             by_b = ly - 17.0 if elabel else ly - 8.5
             svg_parts.append(
                 f'      <rect x="{bx:.1f}" y="{by_b:.1f}" width="{bw:.1f}" height="16" rx="8" '
                 f'fill="{esc(bfill)}" stroke="{esc(bstroke)}" stroke-width="1.2"/>'
             )
             svg_parts.append(
-                f'      <text x="{lx:.1f}" y="{by_b + 11.2:.1f}" text-anchor="middle" '
-                f'font-size="8.2" font-weight="700" fill="{esc(bstroke)}">{esc(badge)}</text>'
+                f'      <text x="{bx + bw/2:.1f}" y="{by_b + 11.2:.1f}" text-anchor="middle" '
+                f'font-family="{esc(font_family)}" font-size="8.2" font-weight="700" fill="{esc(bstroke)}">{esc(badge)}</text>'
             )
             ly_text = by_b + 26.5 if elabel else ly
         else:
             ly_text = ly
 
         if elabel:
-            svg_parts.extend(render_label_pill(elabel, lx, ly_text, edge_label_size, label_anchor, f"edge-{eid}-label"))
+            svg_parts.extend(
+                render_label_pill(
+                    elabel, lx, ly_text, edge_label_size, font_family, canvas_w,
+                    node_obstacles, placed_pills, label_anchor, f"edge-{eid}-label"
+                )
+            )
         svg_parts.append("    </g>")
     svg_parts.append("  </g>")
 
@@ -816,7 +1081,6 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
         else:
             svg_parts.append(f'      <rect id="node-{esc(nid)}-shape" x="{x}" y="{y}" width="{w}" height="{h}" rx="10" fill="{esc(fill)}" stroke="{esc(stroke)}" stroke-width="1.8"/>')
 
-        # Node title & subtitle / subunit chips (cleanly separated from bottom expression pill!)
         title_lines = wrap_text(label, w - 26.0, node_title_size, max_lines=2)
         if etype == "complex" and subunits:
             ty = y + 21.0
@@ -824,15 +1088,15 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
                 tid_attr = f' id="node-{esc(nid)}-title"' if li == 0 else ""
                 svg_parts.append(
                     f'      <text{tid_attr} x="{cx:.1f}" y="{ty + li * 13:.1f}" text-anchor="middle" '
-                    f'font-size="{node_title_size:.1f}" font-weight="700" font-style="{fstyle}" fill="{esc(tcolor)}">{esc(tl)}</text>'
+                    f'font-family="{esc(font_family)}" font-size="{node_title_size:.1f}" font-weight="700" font-style="{fstyle}" fill="{esc(tcolor)}">{esc(tl)}</text>'
                 )
             chip_widths = [max(36.0, text_visual_width(str(su), 8.4) + 12.0) for su in subunits]
             total_cw = sum(chip_widths) + max(0, len(subunits) - 1) * 6.0
             sx = cx - total_cw / 2.0
-            sy = y + 32.0  # sits cleanly above bottom expression pill!
+            sy = y + 32.0
             for su, cw in zip(subunits, chip_widths):
                 svg_parts.append(f'      <rect x="{sx:.1f}" y="{sy:.1f}" width="{cw:.1f}" height="17" rx="5" fill="#FFFFFF" stroke="{esc(stroke)}" stroke-width="1.0"/>')
-                svg_parts.append(f'      <text x="{sx + cw/2:.1f}" y="{sy + 11.8:.1f}" text-anchor="middle" font-size="8.4" font-weight="600" fill="{esc(tcolor)}">{esc(su)}</text>')
+                svg_parts.append(f'      <text x="{sx + cw/2:.1f}" y="{sy + 11.8:.1f}" text-anchor="middle" font-family="{esc(font_family)}" font-size="8.4" font-weight="600" fill="{esc(tcolor)}">{esc(su)}</text>')
                 sx += cw + 6.0
         else:
             ty = (cy - 5.0 if sub else cy + 4.0) - (len(title_lines) - 1) * 6.0
@@ -842,14 +1106,13 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
                 tid_attr = f' id="node-{esc(nid)}-title"' if li == 0 else ""
                 svg_parts.append(
                     f'      <text{tid_attr} x="{cx:.1f}" y="{ty + li * 13:.1f}" text-anchor="middle" '
-                    f'font-size="{node_title_size:.1f}" font-weight="700" font-style="{fstyle}" fill="{esc(tcolor)}">{esc(tl)}</text>'
+                    f'font-family="{esc(font_family)}" font-size="{node_title_size:.1f}" font-weight="700" font-style="{fstyle}" fill="{esc(tcolor)}">{esc(tl)}</text>'
                 )
             if sub:
                 sub_lines = wrap_text(sub, w - 24.0, node_sub_size, max_lines=1)
                 sy = ty + len(title_lines) * 13.0 + 1.0
-                svg_parts.append(f'      <text id="node-{esc(nid)}-subtitle" x="{cx:.1f}" y="{sy:.1f}" text-anchor="middle" font-size="{node_sub_size:.1f}" fill="#475569">{esc(sub_lines[0])}</text>')
+                svg_parts.append(f'      <text id="node-{esc(nid)}-subtitle" x="{cx:.1f}" y="{sy:.1f}" text-anchor="middle" font-family="{esc(font_family)}" font-size="{node_sub_size:.1f}" fill="#475569">{esc(sub_lines[0])}</text>')
 
-        # Quantitative expression badge pill (centered near bottom inside box, never overlapping chips)
         if expr_hex:
             val_txt = f"{float(dval):+.1f}{sig}"
             pill_w = max(46.0, text_visual_width(val_txt, 8.2) + 12.0)
@@ -862,46 +1125,50 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
             )
             svg_parts.append(
                 f'      <text x="{pill_x + pill_w/2:.1f}" y="{pill_y + 10.6:.1f}" text-anchor="middle" '
-                f'font-size="8.0" font-weight="700" fill="{esc(pill_fg)}">{esc(val_txt)}</text>'
+                f'font-family="{esc(font_family)}" font-size="8.0" font-weight="700" fill="{esc(pill_fg)}">{esc(val_txt)}</text>'
             )
 
-        # PTM badges top-right
         for pi, ptm in enumerate(ptm_badges):
             p_txt = str(ptm).strip()
             pfill, pstroke, pfg = PTM_COLORS.get(p_txt, ("#FFF3CD", "#B7791F", "#7A4B00"))
             px = x + w - 8.0 - pi * 20.0
             py = y + (10.0 if etype == "receptor" else 2.0)
             svg_parts.append(f'      <circle cx="{px:.1f}" cy="{py:.1f}" r="9.5" fill="{pfill}" stroke="{pstroke}" stroke-width="1.3"/>')
-            svg_parts.append(f'      <text x="{px:.1f}" y="{py + 3.2:.1f}" text-anchor="middle" font-size="8.0" font-weight="700" fill="{pfg}">{esc(p_txt)}</text>')
+            svg_parts.append(f'      <text x="{px:.1f}" y="{py + 3.2:.1f}" text-anchor="middle" font-family="{esc(font_family)}" font-size="8.0" font-weight="700" fill="{pfg}">{esc(p_txt)}</text>')
 
         svg_parts.append("    </g>")
     svg_parts.append("  </g>")
 
     # 5. Layer: annotations
-    title = str(ir.get("title", "Biological Mechanism & Signaling Pathway"))
-    subtitle = str(ir.get("subtitle", ""))
     svg_parts.append('  <g id="layer-annotations">')
-    svg_parts.append(f'    <text id="fig-title" x="{band_x}" y="30" font-size="{title_size:.1f}" font-weight="700" fill="#0F172A">{esc(title)}</text>')
+    svg_parts.append(f'    <text id="fig-title" x="{band_x}" y="30" font-family="{esc(font_family)}" font-size="{title_size:.1f}" font-weight="700" fill="#0F172A">{esc(title)}</text>')
     if subtitle:
-        svg_parts.append(f'    <text id="fig-subtitle" x="{band_x}" y="50" font-size="10.2" fill="#475569">{esc(subtitle)}</text>')
-    sp_text = f"Species: {species.capitalize()} | Gene: italic | Protein: upright"
+        svg_parts.append(f'    <text id="fig-subtitle" x="{band_x}" y="50" font-family="{esc(font_family)}" font-size="10.2" fill="#475569">{esc(subtitle)}</text>')
+    sp_text = (
+        f"物种: {species} | 基因: 斜体 | 蛋白: 正体"
+        if lang_pref == "zh"
+        else f"Species: {species.capitalize()} | Gene: italic | Protein: upright"
+    )
     sp_w = text_visual_width(sp_text, 8.8) + 18.0
     sp_x = canvas_w - 28.0 - sp_w
     svg_parts.append(f'    <rect x="{sp_x:.1f}" y="14" width="{sp_w:.1f}" height="22" rx="11" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.0"/>')
-    svg_parts.append(f'    <text id="species-badge" x="{sp_x + sp_w/2:.1f}" y="28.5" text-anchor="middle" font-size="8.8" font-weight="600" fill="#334155">{esc(sp_text)}</text>')
+    svg_parts.append(f'    <text id="species-badge" x="{sp_x + sp_w/2:.1f}" y="28.5" text-anchor="middle" font-family="{esc(font_family)}" font-size="8.8" font-weight="600" fill="#334155">{esc(sp_text)}</text>')
     svg_parts.append("  </g>")
 
-    # 6. Layer: legend (with explicit vector arrowheads/T-bars AND 21-step renderer-universal diverging colorbar)
+    # 6. Layer: legend (wrapping rows, explicit dashed lines + vector arrowheads/T-bars, bilingual)
     svg_parts.append('  <g id="layer-legend">')
-    leg_w = canvas_w - 2 * left_margin
     svg_parts.append(f'    <rect id="legend-box" x="{left_margin}" y="{legend_y:.1f}" width="{leg_w:.1f}" height="{legend_h:.1f}" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>')
-    svg_parts.append(f'    <text x="{left_margin + 14}" y="{legend_y + 20:.1f}" font-size="{legend_size + 0.5:.1f}" font-weight="700" fill="#0F172A">Legend (Synced with Rendered Entities, Interactions &amp; Data Encoding)</text>')
+    leg_hdr = (
+        "图例（与正图实体、交互语义及表达色阶实时同步）"
+        if lang_pref == "zh"
+        else "Legend (Synced with Rendered Entities, Interactions &amp; Data Encoding)"
+    )
+    svg_parts.append(f'    <text x="{left_margin + 14}" y="{legend_y + 20:.1f}" font-family="{esc(font_family)}" font-size="{legend_size + 0.5:.1f}" font-weight="700" fill="#0F172A">{leg_hdr}</text>')
 
-    ex = left_margin + 16.0
-    ey = legend_y + 42.0
-    for et in used_entities:
+    ent_base_y = legend_y + 42.0
+    for et, ex, ey_off, elbl in ent_placed:
+        ey = ent_base_y + ey_off
         est = ent_styles.get(et, {})
-        elbl = est.get("label_en", et.title())
         fill = est.get("fill", "#E8F1FA")
         stroke = est.get("stroke", "#0072B2")
         svg_parts.append(f'    <g data-legend-entity="{esc(et)}">')
@@ -911,40 +1178,41 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
             svg_parts.append(f'      <polygon points="{ex+4:.1f},{ey-7:.1f} {ex+16:.1f},{ey-7:.1f} {ex+20:.1f},{ey:.1f} {ex+16:.1f},{ey+7:.1f} {ex+4:.1f},{ey+7:.1f} {ex:.1f},{ey:.1f}" fill="{esc(fill)}" stroke="{esc(stroke)}" stroke-width="1.3"/>')
         elif et == "process":
             svg_parts.append(f'      <rect x="{ex:.1f}" y="{ey-7:.1f}" width="20" height="14" rx="7" fill="{esc(fill)}" stroke="{esc(stroke)}" stroke-width="1.3"/>')
+        elif et == "cell_type":
+            svg_parts.append(f'      <ellipse cx="{ex+10:.1f}" cy="{ey:.1f}" rx="10" ry="7" fill="{esc(fill)}" stroke="{esc(stroke)}" stroke-width="1.3"/>')
         else:
             svg_parts.append(f'      <rect x="{ex:.1f}" y="{ey-7:.1f}" width="20" height="14" rx="4" fill="{esc(fill)}" stroke="{esc(stroke)}" stroke-width="1.3"/>')
         fstyle = ' font-style="italic"' if et == "gene" else ""
-        svg_parts.append(f'      <text x="{ex + 26:.1f}" y="{ey + 3.5:.1f}" font-size="{legend_size:.1f}"{fstyle} fill="#1E293B">{esc(elbl)}</text>')
+        svg_parts.append(f'      <text x="{ex + 26:.1f}" y="{ey + 3.5:.1f}" font-family="{esc(font_family)}" font-size="{legend_size:.1f}"{fstyle} fill="#1E293B">{esc(elbl)}</text>')
         svg_parts.append("    </g>")
-        ex += max(125.0, text_visual_width(elbl, legend_size) + 44.0)
 
-    ix = left_margin + 16.0
-    iy = legend_y + 69.0
-    for it in used_interactions:
+    int_base_y = ent_base_y + ent_rows_h
+    for it, ix, iy_off, ilbl in int_placed:
+        iy = int_base_y + iy_off
         ist = int_styles.get(it, {})
-        ilbl = ist.get("label_en", it.replace("_", " ").title())
         stroke = ist.get("stroke", "#0072B2")
         dash = ist.get("dasharray", "")
-        dash_attr = f' stroke-dasharray="{esc(dash)}"' if dash else ""
         m_end = ist.get("marker_end", "arrow-activate")
         m_start = ist.get("marker_start", "")
+        end_x = ix + 24.0 if m_end.startswith("arrow-") else ix + 28.0
+        l_d = polyline_to_path_d([(ix, iy), (end_x, iy)], dash)
         svg_parts.append(f'    <g data-legend-interaction="{esc(it)}">')
-        svg_parts.append(f'      <line x1="{ix:.1f}" y1="{iy:.1f}" x2="{ix + 28:.1f}" y2="{iy:.1f}" stroke="{esc(stroke)}" stroke-width="2.0"{dash_attr}/>')
+        svg_parts.append(f'      <path d="{l_d}" fill="none" stroke="{esc(stroke)}" stroke-width="2.0" stroke-linecap="round"/>')
         if m_start:
             svg_parts.append(render_endpoint_glyph(m_start, ix, iy, math.pi, stroke))
         if m_end:
             svg_parts.append(render_endpoint_glyph(m_end, ix + 28.0, iy, 0.0, stroke))
-        svg_parts.append(f'      <text x="{ix + 36:.1f}" y="{iy + 3.5:.1f}" font-size="{legend_size:.1f}" fill="#1E293B">{esc(ilbl)}</text>')
+        svg_parts.append(f'      <text x="{ix + 36:.1f}" y="{iy + 3.5:.1f}" font-family="{esc(font_family)}" font-size="{legend_size:.1f}" fill="#1E293B">{esc(ilbl)}</text>')
         svg_parts.append("    </g>")
-        ix += max(134.0, text_visual_width(ilbl, legend_size) + 52.0)
 
     if data_enabled:
-        cy_bar = legend_y + 95.0
+        cy_bar = int_base_y + int_rows_h + 4.0
         bx = left_margin + 16.0
         svg_parts.append('    <g id="legend-expression-colorbar" data-legend-colorbar="true">')
-        svg_parts.append(f'      <text x="{bx:.1f}" y="{cy_bar + 4:.1f}" font-size="{legend_size:.1f}" font-weight="700" fill="#1E293B">Data Encoding ({esc(metric_name)}):</text>')
-        bar_x = bx + text_visual_width(f"Data Encoding ({metric_name}):", legend_size) + 16.0
-        svg_parts.append(f'      <text x="{bar_x:.1f}" y="{cy_bar + 4:.1f}" font-size="8.8" font-weight="700" fill="#2166AC">{vmin:+.1f}</text>')
+        cb_lbl = f"定量色阶 ({metric_name}):" if lang_pref == "zh" else f"Data Encoding ({metric_name}):"
+        svg_parts.append(f'      <text x="{bx:.1f}" y="{cy_bar + 4:.1f}" font-family="{esc(font_family)}" font-size="{legend_size:.1f}" font-weight="700" fill="#1E293B">{esc(cb_lbl)}</text>')
+        bar_x = bx + text_visual_width(cb_lbl, legend_size) + 16.0
+        svg_parts.append(f'      <text x="{bar_x:.1f}" y="{cy_bar + 4:.1f}" font-family="{esc(font_family)}" font-size="8.8" font-weight="700" fill="#2166AC">{vmin:+.1f}</text>')
         grad_x = bar_x + 28.0
         bar_w = 147.0
         steps = 21
@@ -954,8 +1222,13 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
             hx_s = map_expression_color(val_s, vmin, vmax, cmap)
             svg_parts.append(f'      <rect x="{grad_x + s * sw_step:.2f}" y="{cy_bar - 6:.1f}" width="{sw_step + 0.4:.2f}" height="12" fill="{hx_s}"/>')
         svg_parts.append(f'      <rect x="{grad_x:.1f}" y="{cy_bar - 6:.1f}" width="{bar_w:.1f}" height="12" rx="2" fill="none" stroke="#64748B" stroke-width="0.9"/>')
-        svg_parts.append(f'      <text x="{grad_x + bar_w + 6:.1f}" y="{cy_bar + 4:.1f}" font-size="8.8" font-weight="700" fill="#B2182B">{vmax:+.1f}</text>')
-        svg_parts.append(f'      <text x="{grad_x + bar_w + 46:.1f}" y="{cy_bar + 4:.1f}" font-size="8.8" fill="#475569">Significance: * p&lt;0.05, ** p&lt;0.01, *** p&lt;0.001 | PTM badges: P (Phosphorylation), Ub (Ubiquitination)</text>')
+        svg_parts.append(f'      <text x="{grad_x + bar_w + 6:.1f}" y="{cy_bar + 4:.1f}" font-family="{esc(font_family)}" font-size="8.8" font-weight="700" fill="#B2182B">{vmax:+.1f}</text>')
+        sig_note = (
+            "显著性: * p<0.05, ** p<0.01, *** p<0.001 | PTM 徽标: P (磷酸化), Ub (泛素化)"
+            if lang_pref == "zh"
+            else "Significance: * p<0.05, ** p<0.01, *** p<0.001 | PTM badges: P (Phosphorylation), Ub (Ubiquitination)"
+        )
+        svg_parts.append(f'      <text x="{grad_x + bar_w + 46:.1f}" y="{cy_bar + 4:.1f}" font-family="{esc(font_family)}" font-size="8.8" fill="#475569">{esc(sig_note)}</text>')
         svg_parts.append("    </g>")
 
     svg_parts.append("  </g>")
@@ -966,6 +1239,7 @@ def compile_pathway(ir: dict[str, Any], styles: dict[str, Any], font_family: str
         "title": title,
         "species": species,
         "preset": preset_name,
+        "language": lang_pref,
         "data_encoding": {"enabled": data_enabled, "metric_name": metric_name, "vmin": vmin, "vmax": vmax, "source_ref": data_enc.get("source_ref")},
         "compartments": [{"id": c["id"], "label": c.get("label", c["id"]), "bbox": band_rects.get(c["id"]) or nested_rects.get(c["id"])} for c in comp_list],
         "nodes": [

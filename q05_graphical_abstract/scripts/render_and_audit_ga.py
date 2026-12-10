@@ -96,6 +96,7 @@ def audit_ga_svg(svg_path: Path) -> dict[str, Any]:
     cjk_present = False
     min_font_seen: float | None = None
     total_words = 0
+    texts_missing_font_family = 0
 
     for el in root.iter():
         if local_name(el) == "text":
@@ -105,6 +106,8 @@ def audit_ga_svg(svg_path: Path) -> dict[str, Any]:
                 total_words += len(re.findall(r"[\u4e00-\u9fff]|[A-Za-z0-9_%\.\-\+]+", t))
                 if has_cjk(t):
                     cjk_present = True
+                if not el.attrib.get("font-family", "").strip():
+                    texts_missing_font_family += 1
             fs_raw = el.attrib.get("font-size", "")
             m_fs = re.match(r"^([0-9]+(?:\.[0-9]+)?)", fs_raw.strip())
             if m_fs:
@@ -113,6 +116,8 @@ def audit_ga_svg(svg_path: Path) -> dict[str, Any]:
 
     if not texts:
         errors.append({"code": "NO_EDITABLE_TEXT", "message": "SVG contains no selectable <text> elements"})
+    if texts_missing_font_family > 0:
+        warnings.append({"code": "EXPLICIT_FONT_FAMILY_MISSING", "count": texts_missing_font_family})
     if min_font_seen is not None and min_font_seen < 7.5:
         warnings.append({"code": "SMALL_FONT_RISK", "min_font_size": min_font_seen})
     if total_words > 260:
@@ -177,7 +182,21 @@ def audit_ga_svg(svg_path: Path) -> dict[str, Any]:
     if panel_bboxes and missing_roles:
         warnings.append({"code": "INCOMPLETE_FOUR_ELEMENTS", "missing_roles": missing_roles})
 
-    # Legend sync check
+    # Bar value right-clip check & Legend overflow check
+    bar_clips: list[str] = []
+    for el in root.iter():
+        if el.attrib.get("data-chart-type") == "bar" and el.attrib.get("data-panel-right"):
+            pright = float(el.attrib["data-panel-right"])
+            for ch in el.iter():
+                if ch.attrib.get("data-bar-val") == "true":
+                    vx_b = float(ch.attrib.get("x", "0"))
+                    est_w_b = len("".join(ch.itertext())) * 5.2
+                    if vx_b + est_w_b > pright - 4.0:
+                        bar_clips.append(ch.attrib.get("id", ""))
+    if bar_clips:
+        errors.append({"code": "BAR_LABEL_CLIP", "elements": bar_clips})
+
+    # Legend sync & overflow check
     leg_entities = {el.attrib["data-legend-entity"] for el in root.iter() if el.attrib.get("data-legend-entity")}
     leg_groups = {el.attrib["data-legend-group"] for el in root.iter() if el.attrib.get("data-legend-group")}
     missing_leg_ent = sorted(used_entities - leg_entities)
@@ -261,6 +280,8 @@ def export_svg(
             try:
                 import fitz  # type: ignore
 
+                if hasattr(fitz, "TOOLS"):
+                    fitz.TOOLS.mupdf_display_errors(False)
                 doc = fitz.open(str(svg_path))
                 out_pdf.write_bytes(doc.convert_to_pdf())
                 results["backends_used"]["pdf"] = "pymupdf"
@@ -292,6 +313,8 @@ def export_svg(
             try:
                 import fitz  # type: ignore
 
+                if hasattr(fitz, "TOOLS"):
+                    fitz.TOOLS.mupdf_display_errors(False)
                 doc = fitz.open(str(svg_path))
                 doc[0].get_pixmap(dpi=dpi).save(str(out_png))
                 results["backends_used"]["png"] = "pymupdf"
