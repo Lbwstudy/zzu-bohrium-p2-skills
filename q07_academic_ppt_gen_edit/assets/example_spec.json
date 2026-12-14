@@ -1,0 +1,29 @@
+{
+  "operations": [
+    {
+      "op": "replace_text",
+      "old_text": "Baseline-v1",
+      "new_text": "Baseline-v2"
+    },
+    {
+      "op": "update_title",
+      "slide": 2,
+      "new_title": "Updated Benchmark Results (Verified Seed=42)"
+    },
+    {
+      "op": "update_table",
+      "slide": 2,
+      "table_index": 0,
+      "cell": {
+        "row": 1,
+        "col": 1,
+        "value": "95.1%"
+      }
+    },
+    {
+      "op": "update_notes",
+      "slide": 2,
+      "notes": "Key Message: Emphasize the revised 95.1% accuracy after seed verification.\nEvidence: Table 1 row 1.\nTransition: Move to ablation results."
+    }
+  ]
+}

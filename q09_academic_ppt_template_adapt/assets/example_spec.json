@@ -1,0 +1,80 @@
+{
+  "footer": "University Institutional Template | Annual Symposium",
+  "cover": {
+    "title": "High-Throughput Electrolyte Screening via Graph Neural Potentials",
+    "subtitle": "Adapted seamlessly onto frozen institutional .potx/.pptx master",
+    "authors": "M. Li, K. Zhao",
+    "affiliation": "Materials Informatics Institute",
+    "date": "2026"
+  },
+  "slides": [
+    {
+      "title": "Screening Pipeline Reduces DFT Cost by 92% Across 12,000 Candidates",
+      "takeaway": "Pre-filtering with an equivariant GNN retains 98.4% recall on superionic conductors.",
+      "metrics": [
+        {
+          "value": "12,000",
+          "label": "Candidates"
+        },
+        {
+          "value": "92%",
+          "label": "DFT Cost Saved"
+        },
+        {
+          "value": "98.4%",
+          "label": "Top-50 Recall"
+        }
+      ],
+      "bullets": [
+        "Stage 1: Charge-neutrality & radius-ratio filter eliminates 68% invalid stoichiometries.",
+        "Stage 2: Fine-tuned M3GNet predicts hull energy within 18 meV/atom MAE.",
+        "Stage 3: AIMD verification confirms ionic conductivity > 5 mS/cm in 14 novel phases.",
+        "Stage 4: Experimental synthesis validates Li6.2La3Zr1.8Ta0.2O12 stability.",
+        "Stage 5: Open-source dataset released for reproducible benchmarking."
+      ],
+      "notes": {
+        "key_message": "Demonstrate end-to-end screening efficiency.",
+        "evidence": "Verified on 14 novel solid electrolytes.",
+        "transition": "Proceed to quantitative comparison table."
+      }
+    },
+    {
+      "title": "Benchmark Comparison Against Prior ML Potentials",
+      "takeaway": "Lower energy MAE and 3.4x faster relaxation speed across all crystal systems.",
+      "table": {
+        "headers": [
+          "Potential",
+          "Energy MAE (meV/atom)",
+          "Force MAE (meV/A)",
+          "Speedup vs DFT"
+        ],
+        "rows": [
+          [
+            "Ours (Equiv-GNN)",
+            "18.2",
+            "41.5",
+            "1,450x"
+          ],
+          [
+            "CHGNet Baseline",
+            "26.8",
+            "58.0",
+            "680x"
+          ],
+          [
+            "MEGNet",
+            "34.1",
+            "72.4",
+            "420x"
+          ]
+        ]
+      },
+      "citation": "Grounded in Materials Informatics Benchmark Suite v2",
+      "notes": {
+        "key_message": "Highlight accuracy-speed Pareto dominance.",
+        "evidence": "Table 2 benchmark.",
+        "transition": "Summarize template adaptation fidelity."
+      }
+    }
+  ]
+}

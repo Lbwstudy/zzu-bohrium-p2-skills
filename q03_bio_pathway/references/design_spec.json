@@ -1,0 +1,179 @@
+{
+  "compartments": {
+    "extracellular": {
+      "fill": "#F0F9FF",
+      "stroke": "#0284C7",
+      "text": "#0C4A6E",
+      "en": "Extracellular Space",
+      "zh": "细胞外基质 / 胞外空间"
+    },
+    "membrane": {
+      "fill": "#FEF3C7",
+      "stroke": "#D97706",
+      "text": "#78350F",
+      "en": "Plasma Membrane",
+      "zh": "质膜（磷脂双分子层）"
+    },
+    "cytoplasm": {
+      "fill": "#F8FAFC",
+      "stroke": "#475569",
+      "text": "#1E293B",
+      "en": "Cytoplasm",
+      "zh": "细胞质"
+    },
+    "mitochondria": {
+      "fill": "#FFF1F2",
+      "stroke": "#E11D48",
+      "text": "#881337",
+      "en": "Mitochondria",
+      "zh": "线粒体"
+    },
+    "nucleus": {
+      "fill": "#F5F3FF",
+      "stroke": "#7C3AED",
+      "text": "#4C1D95",
+      "en": "Nucleus",
+      "zh": "细胞核"
+    },
+    "er": {
+      "fill": "#ECFDF5",
+      "stroke": "#059669",
+      "text": "#064E3B",
+      "en": "Endoplasmic Reticulum",
+      "zh": "内质网"
+    }
+  },
+  "entities": {
+    "ligand": {
+      "shape": "diamond",
+      "fill": "#E0F2FE",
+      "stroke": "#0284C7",
+      "text": "#0C4A6E",
+      "en": "Ligand",
+      "zh": "配体"
+    },
+    "receptor": {
+      "shape": "rect",
+      "fill": "#FEF3C7",
+      "stroke": "#D97706",
+      "text": "#78350F",
+      "en": "Receptor",
+      "zh": "受体"
+    },
+    "kinase": {
+      "shape": "pill",
+      "fill": "#E8F1FA",
+      "stroke": "#0072B2",
+      "text": "#0B2545",
+      "en": "Kinase / Enzyme",
+      "zh": "激酶/酶"
+    },
+    "protein": {
+      "shape": "rounded",
+      "fill": "#E6F5F0",
+      "stroke": "#009E73",
+      "text": "#064E3B",
+      "en": "Protein",
+      "zh": "蛋白"
+    },
+    "tf": {
+      "shape": "hex",
+      "fill": "#F3EBF5",
+      "stroke": "#7C3AED",
+      "text": "#4C1D95",
+      "en": "Transcription Factor",
+      "zh": "转录因子"
+    },
+    "gene": {
+      "shape": "rect",
+      "fill": "#EDE9FE",
+      "stroke": "#6D28D9",
+      "text": "#4C1D95",
+      "en": "Gene / DNA",
+      "zh": "基因/DNA"
+    },
+    "metabolite": {
+      "shape": "ellipse",
+      "fill": "#FEF7E0",
+      "stroke": "#B45309",
+      "text": "#78350F",
+      "en": "Metabolite",
+      "zh": "代谢物"
+    },
+    "drug": {
+      "shape": "pill",
+      "fill": "#FEE2E2",
+      "stroke": "#DC2626",
+      "text": "#7F1D1D",
+      "en": "Drug / Inhibitor",
+      "zh": "药物/抑制剂"
+    },
+    "phenotype": {
+      "shape": "pill",
+      "fill": "#DCFCE7",
+      "stroke": "#15803D",
+      "text": "#14532D",
+      "en": "Phenotype / Outcome",
+      "zh": "表型/效应"
+    }
+  },
+  "interactions": {
+    "activation": {
+      "stroke": "#0072B2",
+      "dash": "",
+      "end": "arrow",
+      "en": "Activation",
+      "zh": "激活"
+    },
+    "inhibition": {
+      "stroke": "#D55E00",
+      "dash": "",
+      "end": "tbar",
+      "en": "Inhibition",
+      "zh": "抑制"
+    },
+    "phosphorylation": {
+      "stroke": "#0284C7",
+      "dash": "",
+      "end": "arrow",
+      "en": "Phosphorylation (+P)",
+      "zh": "磷酸化 (+P)"
+    },
+    "translocation": {
+      "stroke": "#009E73",
+      "dash": "6,3",
+      "end": "chevron",
+      "en": "Translocation",
+      "zh": "转位/入核"
+    },
+    "transcription": {
+      "stroke": "#7C3AED",
+      "dash": "",
+      "end": "arrow",
+      "en": "Transcription",
+      "zh": "转录调控"
+    },
+    "binding": {
+      "stroke": "#6A3D9A",
+      "dash": "",
+      "start": "circle",
+      "end": "circle",
+      "en": "Binding / Complex",
+      "zh": "结合/复合物"
+    },
+    "degradation": {
+      "stroke": "#64748B",
+      "dash": "3,3",
+      "end": "tbar",
+      "en": "Degradation",
+      "zh": "降解"
+    },
+    "uncertain": {
+      "stroke": "#64748B",
+      "dash": "5,3",
+      "end": "open_arrow",
+      "en": "Putative (?)",
+      "zh": "待验证 (?)"
+    }
+  }
+}

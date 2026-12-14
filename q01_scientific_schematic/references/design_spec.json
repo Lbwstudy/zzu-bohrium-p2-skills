@@ -1,0 +1,121 @@
+{
+  "presets": {
+    "Nature": {
+      "width_mm": 183.0,
+      "palette": "okabe_ito"
+    },
+    "Science": {
+      "width_mm": 178.0,
+      "palette": "okabe_ito"
+    },
+    "Cell": {
+      "width_mm": 174.0,
+      "palette": "okabe_ito"
+    },
+    "IEEE": {
+      "width_mm": 180.0,
+      "palette": "okabe_ito"
+    },
+    "Academic_CJK": {
+      "width_mm": 183.0,
+      "palette": "okabe_ito"
+    }
+  },
+  "palette": {
+    "blue": {
+      "fill": "#E8F1FA",
+      "stroke": "#0072B2",
+      "text": "#0B2545",
+      "badge": "#0072B2"
+    },
+    "teal": {
+      "fill": "#E6F5F0",
+      "stroke": "#009E73",
+      "text": "#064E3B",
+      "badge": "#009E73"
+    },
+    "orange": {
+      "fill": "#FDF0E4",
+      "stroke": "#D55E00",
+      "text": "#7C2D12",
+      "badge": "#D55E00"
+    },
+    "purple": {
+      "fill": "#F3EBF5",
+      "stroke": "#8E44AD",
+      "text": "#4A1D66",
+      "badge": "#8E44AD"
+    },
+    "amber": {
+      "fill": "#FEF7E0",
+      "stroke": "#B45309",
+      "text": "#78350F",
+      "badge": "#B45309"
+    },
+    "slate": {
+      "fill": "#F1F5F9",
+      "stroke": "#475569",
+      "text": "#1E293B",
+      "badge": "#475569"
+    }
+  },
+  "relations": {
+    "causality": {
+      "stroke": "#1E293B",
+      "dash": "",
+      "end": "arrow",
+      "en": "Causality",
+      "zh": "因果/流程"
+    },
+    "activation": {
+      "stroke": "#0072B2",
+      "dash": "",
+      "end": "arrow",
+      "en": "Activation",
+      "zh": "促进/激活"
+    },
+    "inhibition": {
+      "stroke": "#D55E00",
+      "dash": "",
+      "end": "tbar",
+      "en": "Inhibition",
+      "zh": "抑制/阻断"
+    },
+    "temporal": {
+      "stroke": "#009E73",
+      "dash": "6,4",
+      "end": "chevron",
+      "en": "Temporal",
+      "zh": "时序推进"
+    },
+    "bidirectional": {
+      "stroke": "#8E44AD",
+      "dash": "",
+      "start": "arrow",
+      "end": "arrow",
+      "en": "Bidirectional",
+      "zh": "双向作用"
+    },
+    "parallel": {
+      "stroke": "#475569",
+      "dash": "2,4",
+      "end": "",
+      "en": "Parallel",
+      "zh": "并行关联"
+    },
+    "containment": {
+      "stroke": "#334155",
+      "dash": "",
+      "end": "diamond",
+      "en": "Part-of",
+      "zh": "包含关系"
+    },
+    "uncertain": {
+      "stroke": "#64748B",
+      "dash": "5,3",
+      "end": "open_arrow",
+      "en": "Uncertain (?)",
+      "zh": "待验证 (?)"
+    }
+  }
+}

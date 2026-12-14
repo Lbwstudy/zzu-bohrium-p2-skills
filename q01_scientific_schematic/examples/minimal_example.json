@@ -1,0 +1,73 @@
+{
+  "_note": "[EXAMPLE ONLY] Synthetic minimal schema — NEVER copy into real cases.",
+  "generate_ir_example": {
+    "title": "Example Catalytic Pathway",
+    "preset": "Nature",
+    "categories": [
+      {
+        "id": "mat",
+        "label": "Material",
+        "color_token": "blue",
+        "shape": "rounded"
+      }
+    ],
+    "containers": [
+      {
+        "id": "c1",
+        "label": "Reaction Cell",
+        "color_token": "slate",
+        "source_refs": [
+          "paper.pdf:Sec.2"
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "id": "n1",
+        "label": "Catalyst A",
+        "container_id": "c1",
+        "category": "mat",
+        "stage": 0,
+        "source_refs": [
+          "paper.pdf:Fig.1"
+        ]
+      },
+      {
+        "id": "n2",
+        "label": "Product B",
+        "category": "mat",
+        "stage": 1,
+        "value_label": "92%",
+        "source_refs": [
+          "paper.pdf:Table 1"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": "n1",
+        "target": "n2",
+        "relation": "activation",
+        "label": "Conversion",
+        "source_refs": [
+          "paper.pdf:p.3"
+        ]
+      }
+    ]
+  },
+  "edit_patch_example": {
+    "operations": [
+      {
+        "op": "replace_text",
+        "old_text": "Catalyst A",
+        "new_text": "Catalyst A*"
+      },
+      {
+        "op": "recolor",
+        "old_color": "#0072B2",
+        "new_color": "#009E73"
+      }
+    ]
+  }
+}

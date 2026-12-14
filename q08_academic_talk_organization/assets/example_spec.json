@@ -1,0 +1,98 @@
+{
+  "audience": "defense",
+  "duration_minutes": 15,
+  "footer": "Thesis Defense | 15 min + Q&A",
+  "cover": {
+    "title": "Uncertainty-Aware Physics-Informed Surrogates for Subsurface Flow",
+    "subtitle": "Calibrated multi-fidelity neural operators under sparse borehole observations",
+    "authors": "L. Zhang",
+    "affiliation": "Department of Earth & Computational Sciences",
+    "date": "2026"
+  },
+  "slides": [
+    {
+      "title": "Research Gap: Deterministic Surrogates Fail Silently Out-of-Distribution",
+      "takeaway": "Standard FNO surrogates achieve <3% in-distribution error but misestimate permeability tails by 42%.",
+      "evidence_strength": "High",
+      "allocated_minutes": 2.0,
+      "bullets": [
+        "Field reservoirs have sparse observations (<12 boreholes per km^2).",
+        "Deterministic neural PDE solvers lack calibrated confidence intervals.",
+        "Research Question: Can physics residuals calibrate epistemic uncertainty online?"
+      ],
+      "notes": {
+        "key_message": "Establish why calibration matters for engineering safety.",
+        "evidence": "Benchmark across 4 heterogeneous fields.",
+        "transition": "Next I present our coupled physics-residual ensemble."
+      }
+    },
+    {
+      "title": "Validation: 68% Lower Calibration Error Without Sacrificing Speed",
+      "takeaway": "ECE drops from 0.142 to 0.045 while maintaining 420x speedup over finite-volume simulation.",
+      "evidence_strength": "High",
+      "allocated_minutes": 3.0,
+      "metrics": [
+        {
+          "value": "0.045",
+          "label": "Expected Calib. Error"
+        },
+        {
+          "value": "420x",
+          "label": "Solver Speedup"
+        },
+        {
+          "value": "94.8%",
+          "label": "95% CI Coverage"
+        }
+      ],
+      "table": {
+        "headers": [
+          "Method",
+          "L2 Error",
+          "ECE",
+          "Runtime"
+        ],
+        "rows": [
+          [
+            "PhysCal-FNO (Ours)",
+            "2.4%",
+            "0.045",
+            "0.18 s"
+          ],
+          [
+            "Deep Ensemble FNO",
+            "2.7%",
+            "0.098",
+            "0.45 s"
+          ],
+          [
+            "Standard FNO",
+            "2.9%",
+            "0.142",
+            "0.09 s"
+          ]
+        ]
+      },
+      "notes": {
+        "key_message": "Highlight calibrated 94.8% empirical coverage at 95% nominal level.",
+        "evidence": "3 held-out geological basins.",
+        "transition": "Conclude with limitations and future field deployment."
+      }
+    }
+  ],
+  "backup_slides": [
+    {
+      "title": "Backup Q&A: Sensitivity to Ensemble Size & Noisy Borehole Logs",
+      "takeaway": "M = 5 physics-regularized members saturates calibration quality even under 10% sensor noise.",
+      "evidence_strength": "Moderate",
+      "bullets": [
+        "Increasing M from 5 to 15 improves ECE by only 0.003 at 3x inference cost.",
+        "Under 10% Gaussian sensor noise, 95% CI coverage remains 93.1%."
+      ],
+      "notes": {
+        "key_message": "Anticipates committee question on ensemble overhead and noise robustness.",
+        "evidence": "Appendix Fig. S4."
+      }
+    }
+  ]
+}

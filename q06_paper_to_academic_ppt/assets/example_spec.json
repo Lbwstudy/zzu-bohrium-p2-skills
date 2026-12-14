@@ -1,0 +1,93 @@
+{
+  "footer": "GraphDiff-Mol | NeurIPS Research Talk",
+  "cover": {
+    "title": "Equivariant Latent Diffusion for Structure-Based Drug Design",
+    "subtitle": "Fast SE(3)-equivariant 3D ligand generation with pocket-aware energy guidance",
+    "authors": "A. Chen, B. Liu, C. Wang",
+    "affiliation": "Computational Chemistry & AI Lab",
+    "date": "2026",
+    "notes": "Welcome the audience and state the central speed-vs-affinity trade-off in 3D drug design."
+  },
+  "slides": [
+    {
+      "title": "Motivation: Existing 3D Generators Trade Off Speed Against Binding Affinity",
+      "takeaway": "Atom-level diffusion needs 1000 steps and frequently violates ring planarity in tight pockets.",
+      "attribution": "prior_work",
+      "visual_type": "schematic",
+      "source_refs": [
+        "paper.pdf:Sec 1"
+      ],
+      "bullets": [
+        "Autoregressive pocket builders accumulate geometry errors over long chains.",
+        "Full-atom 3D diffusion models require ~180 s per pocket on an A100 GPU.",
+        "Goal: sub-10 s generation while improving Vina Dock affinity and QED."
+      ],
+      "notes": {
+        "key_message": "Frame the two bottlenecks: latency and chemical validity.",
+        "evidence": "Prior benchmarks show >15% strained rings.",
+        "transition": "Next we introduce our latent fragment diffusion."
+      }
+    },
+    {
+      "title": "CrossDocked2020 Results: Stronger Affinity with 14x Faster Sampling",
+      "takeaway": "GraphDiff-Mol achieves -8.42 kcal/mol mean Vina Dock in 12.4 s per target.",
+      "attribution": "this_work",
+      "visual_type": "experimental_data",
+      "source_refs": [
+        "paper.pdf:Table 1"
+      ],
+      "metrics": [
+        {
+          "value": "-8.42",
+          "label": "Vina Dock (kcal/mol)"
+        },
+        {
+          "value": "14.5x",
+          "label": "Sampling Speedup"
+        },
+        {
+          "value": "98.2%",
+          "label": "Valid & Connected"
+        }
+      ],
+      "table": {
+        "headers": [
+          "Model",
+          "Vina Dock",
+          "QED",
+          "SA",
+          "Time / Target"
+        ],
+        "rows": [
+          [
+            "GraphDiff-Mol (Ours)",
+            "-8.42",
+            "0.64",
+            "0.73",
+            "12.4 s"
+          ],
+          [
+            "TargetDiff",
+            "-7.80",
+            "0.48",
+            "0.58",
+            "180.2 s"
+          ],
+          [
+            "Pocket2Mol",
+            "-7.15",
+            "0.56",
+            "0.76",
+            "48.6 s"
+          ]
+        ]
+      },
+      "citation": "Grounded in Paper Table 1 (100 test pockets, 100 ligands/pocket)",
+      "notes": {
+        "key_message": "Highlight simultaneous gains on affinity, drug-likeness, and wall-clock speed.",
+        "evidence": "Evaluated with identical Vina settings on CrossDocked2020.",
+        "transition": "Finally, let us examine ablation studies and limitations."
+      }
+    }
+  ]
+}

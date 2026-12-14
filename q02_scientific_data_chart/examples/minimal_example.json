@@ -1,0 +1,55 @@
+{
+  "_note": "[EXAMPLE ONLY] Synthetic minimal chart spec — NEVER copy into real cases.",
+  "generate_ir_example": {
+    "preset": "Nature",
+    "suptitle": "Example Multi-Panel Benchmark",
+    "panels": [
+      {
+        "panel_label": "a",
+        "chart_type": "grouped_bar",
+        "title": "Response by Group",
+        "xlabel": "Condition",
+        "ylabel": "Yield (%)",
+        "categories": [
+          "Ctrl",
+          "Treat"
+        ],
+        "series": [
+          {
+            "name": "Batch 1",
+            "values": [
+              42.0,
+              78.5
+            ],
+            "err": [
+              2.5,
+              3.1
+            ]
+          },
+          {
+            "name": "Batch 2",
+            "values": [
+              44.2,
+              81.0
+            ],
+            "err": [
+              2.1,
+              2.8
+            ]
+          }
+        ],
+        "sig_brackets": [
+          {
+            "x1": 0,
+            "x2": 1,
+            "y": 89.0,
+            "label": "*** (p<0.001)"
+          }
+        ],
+        "source_refs": [
+          "example.csv:rows 2-5"
+        ]
+      }
+    ]
+  }
+}

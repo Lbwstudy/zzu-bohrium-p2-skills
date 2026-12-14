@@ -1,0 +1,118 @@
+{
+  "_note": "[EXAMPLE ONLY] Synthetic minimal pathway — NEVER copy into real cases.",
+  "generate_ir_example": {
+    "title": "Example Signaling Cascade",
+    "compartments": [
+      {
+        "id": "extracellular",
+        "type": "extracellular",
+        "label": "Extracellular"
+      },
+      {
+        "id": "membrane",
+        "type": "membrane",
+        "label": "Plasma Membrane"
+      },
+      {
+        "id": "cytoplasm",
+        "type": "cytoplasm",
+        "label": "Cytoplasm"
+      },
+      {
+        "id": "nucleus",
+        "type": "nucleus",
+        "label": "Nucleus"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "l1",
+        "label": "Ligand X",
+        "entity_type": "ligand",
+        "compartment": "extracellular",
+        "source_refs": [
+          "paper.pdf:Fig.1"
+        ]
+      },
+      {
+        "id": "r1",
+        "label": "RTK-A",
+        "entity_type": "receptor",
+        "compartment": "membrane",
+        "ptm": "P",
+        "source_refs": [
+          "paper.pdf:Fig.1"
+        ]
+      },
+      {
+        "id": "k1",
+        "label": "Kinase B",
+        "entity_type": "kinase",
+        "compartment": "cytoplasm",
+        "ptm": "P",
+        "source_refs": [
+          "paper.pdf:Fig.2"
+        ]
+      },
+      {
+        "id": "d1",
+        "label": "Inhibitor Y",
+        "entity_type": "drug",
+        "compartment": "cytoplasm",
+        "source_refs": [
+          "paper.pdf:Fig.2"
+        ]
+      },
+      {
+        "id": "tf1",
+        "label": "TF-C",
+        "entity_type": "tf",
+        "compartment": "nucleus",
+        "source_refs": [
+          "paper.pdf:Fig.3"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": "l1",
+        "target": "r1",
+        "relation": "binding",
+        "source_refs": [
+          "paper.pdf:p.2"
+        ]
+      },
+      {
+        "id": "e2",
+        "source": "r1",
+        "target": "k1",
+        "relation": "phosphorylation",
+        "label": "+P",
+        "source_refs": [
+          "paper.pdf:p.3"
+        ]
+      },
+      {
+        "id": "e3",
+        "source": "d1",
+        "target": "k1",
+        "relation": "inhibition",
+        "label": "Blocks",
+        "source_refs": [
+          "paper.pdf:p.3"
+        ]
+      },
+      {
+        "id": "e4",
+        "source": "k1",
+        "target": "tf1",
+        "relation": "translocation",
+        "label": "Nuclear import",
+        "source_refs": [
+          "paper.pdf:p.4"
+        ]
+      }
+    ]
+  }
+}

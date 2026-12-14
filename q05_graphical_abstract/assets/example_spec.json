@@ -1,0 +1,135 @@
+{
+  "layout": "horizontal_4panel",
+  "preset": "Journal_Modern",
+  "title": "Dual-Site Single-Atom Catalyst Enables 96.4% Selective CO2 Electroreduction to CO",
+  "subtitle": "Synergistic Ni-Fe dual-atom sites suppress HER and sustain 200 mA/cm2 for 120 h in a membrane electrode assembly",
+  "footer_note": "Data grounded in manuscript Table 1, Fig. 3b, and Fig. 4d (n = 3 independent electrodes).",
+  "panels": [
+    {
+      "id": "p1_problem",
+      "step": "01",
+      "role": "problem",
+      "title": "Challenge & Bottleneck",
+      "source_refs": [
+        "paper.pdf:Sec 1"
+      ],
+      "bullets": [
+        "Competing H2 evolution lowers CO selectivity at high current.",
+        "Isolated Ni-N4 sites exhibit high *COOH formation barrier (1.18 eV)."
+      ],
+      "kpi_cards": [
+        {
+          "value": "<78%",
+          "label": "Prior FE_CO"
+        },
+        {
+          "value": "1.18 eV",
+          "label": "Ni-N4 Barrier"
+        }
+      ]
+    },
+    {
+      "id": "p2_method",
+      "step": "02",
+      "role": "method",
+      "title": "Dual-Atom Architecture",
+      "source_refs": [
+        "paper.pdf:Sec 2"
+      ],
+      "entity_flow": [
+        {
+          "label": "ZIF-8 Co-Doping",
+          "sublabel": "Ni/Fe precursor encapsulation"
+        },
+        {
+          "label": "Pyrolysis 900 C",
+          "sublabel": "Adjacent Ni-Fe-N6 pairs"
+        },
+        {
+          "label": "MEA Flow Cell",
+          "sublabel": "0.5 M KHCO3, 200 mA/cm2"
+        }
+      ]
+    },
+    {
+      "id": "p3_results",
+      "step": "03",
+      "role": "results",
+      "title": "Core Performance",
+      "source_refs": [
+        "paper.pdf:Fig 3b, Table 1"
+      ],
+      "bar_chart": {
+        "title": "CO Faradaic Efficiency (%)",
+        "unit": "%",
+        "items": [
+          {
+            "label": "Ni-Fe-N6",
+            "value": 96.4
+          },
+          {
+            "label": "Ni-N4",
+            "value": 81.2
+          },
+          {
+            "label": "Fe-N4",
+            "value": 68.5
+          }
+        ]
+      },
+      "comparison_table": {
+        "title": "MEA Comparison",
+        "headers": [
+          "Catalyst",
+          "FE_CO",
+          "Stability"
+        ],
+        "rows": [
+          [
+            "Ni-Fe-N6 (Ours)",
+            "96.4%",
+            "120 h"
+          ],
+          [
+            "Ni-N4 Control",
+            "81.2%",
+            "36 h"
+          ]
+        ]
+      },
+      "kpi_cards": [
+        {
+          "value": "96.4%",
+          "label": "Peak FE_CO"
+        },
+        {
+          "value": "120 h",
+          "label": "Stability"
+        }
+      ]
+    },
+    {
+      "id": "p4_impact",
+      "step": "04",
+      "role": "conclusion",
+      "title": "Mechanism & Impact",
+      "source_refs": [
+        "paper.pdf:Sec 4"
+      ],
+      "bullets": [
+        "Bridged *COOH lowers RDS barrier to 0.54 eV (-54%).",
+        "Scalable synthesis compatible with industrial CO2 electrolyzers."
+      ],
+      "kpi_cards": [
+        {
+          "value": "0.54 eV",
+          "label": "RDS Barrier"
+        },
+        {
+          "value": "3.3x",
+          "label": "Lifetime Gain"
+        }
+      ]
+    }
+  ]
+}
