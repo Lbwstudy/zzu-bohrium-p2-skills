@@ -50,6 +50,40 @@ def canonical_xml_hash(raw: bytes) -> str:
         return hashlib.sha256(raw).hexdigest()
 
 
+def _ordered_slide_parts(zf: zipfile.ZipFile) -> list[str]:
+    names = set(zf.namelist())
+    fallback = sorted(
+        [n for n in names if re.match(r"^ppt/slides/slide\d+\.xml$", n)],
+        key=lambda s: int(re.search(r"slide(\d+)\.xml$", s).group(1)),  # type: ignore[union-attr]
+    )
+    try:
+        pres = ET.fromstring(zf.read("ppt/presentation.xml"))
+        prels = ET.fromstring(zf.read("ppt/_rels/presentation.xml.rels"))
+        rid_map = {
+            rel.attrib.get("Id", ""): "ppt/" + rel.attrib.get("Target", "").lstrip("/").replace("../", "")
+            for rel in prels
+        }
+        ordered = []
+        for sld_id in pres.iter():
+            if sld_id.tag.endswith("}sldId"):
+                rid = next((v for k, v in sld_id.attrib.items() if k.endswith("}id")), "")
+                tgt = rid_map.get(rid, "")
+                if tgt in names:
+                    ordered.append(tgt)
+        return ordered if ordered else fallback
+    except Exception:
+        return fallback
+
+
+def _resolve_rel_target(target: str) -> str:
+    t = (target or "").strip().lstrip("/")
+    if t.startswith("../"):
+        return "ppt/" + t[3:]
+    if not t.startswith("ppt/"):
+        return "ppt/slides/" + t
+    return t
+
+
 def master_theme_hashes(pptx_path: Path) -> tuple[dict[str, str], str]:
     hashes = {}
     bg_hex = "FFFFFF"
@@ -70,6 +104,63 @@ def master_theme_hashes(pptx_path: Path) -> tuple[dict[str, str], str]:
     return hashes, bg_hex
 
 
+def _master_top_banner_fills(tpl_path: Path) -> list[tuple[int, int, int, int, str]]:
+    """Return list of (x, y, cx, cy, fill_hex) for colored top-banner shapes on slideMaster/content layout."""
+    banners: list[tuple[int, int, int, int, str]] = []
+    with zipfile.ZipFile(tpl_path, "r") as zf:
+        names = set(zf.namelist())
+        colors: dict[str, str] = {}
+        tf = next((n for n in sorted(names) if re.match(r"^ppt/theme/theme\d+\.xml$", n)), None)
+        if tf:
+            troot = ET.fromstring(zf.read(tf))
+            cs = next((e for e in troot.iter() if e.tag.endswith("}clrScheme")), None)
+            if cs is not None:
+                for ch in cs:
+                    cn = ch.tag.split("}", 1)[-1]
+                    for c2 in ch:
+                        if c2.tag.endswith("}srgbClr") and c2.attrib.get("val"):
+                            colors[cn] = c2.attrib["val"].upper()
+                        elif c2.tag.endswith("}sysClr") and c2.attrib.get("lastClr"):
+                            colors[cn] = c2.attrib["lastClr"].upper()
+        for n in sorted(names):
+            if not (n.startswith("ppt/slideMasters/") or n.startswith("ppt/slideLayouts/")) or not n.endswith(".xml"):
+                continue
+            root = ET.fromstring(zf.read(n))
+            for sp in root.iter():
+                if not sp.tag.endswith("}sp"):
+                    continue
+                if next((e for e in sp.iter() if e.tag.endswith("}ph")), None) is not None:
+                    continue
+                xfrm = next((e for e in sp.iter() if e.tag.endswith("}xfrm")), None)
+                sp_pr = next((e for e in sp if e.tag.endswith("}spPr")), None)
+                if xfrm is None or sp_pr is None:
+                    continue
+                off = next((e for e in xfrm if e.tag.endswith("}off")), None)
+                ext = next((e for e in xfrm if e.tag.endswith("}ext")), None)
+                if off is None or ext is None:
+                    continue
+                sf = next((e for e in sp_pr if e.tag.endswith("}solidFill")), None)
+                if sf is None:
+                    continue
+                hx = None
+                for c in sf:
+                    if c.tag.endswith("}srgbClr") and c.attrib.get("val"):
+                        hx = c.attrib["val"].upper()
+                    elif c.tag.endswith("}schemeClr") and c.attrib.get("val"):
+                        sv = c.attrib["val"]
+                        alias = {"bg1": "lt1", "tx1": "dk1", "bg2": "lt2", "tx2": "dk2"}.get(sv, sv)
+                        hx = colors.get(alias)
+                if hx:
+                    banners.append((
+                        int(off.attrib.get("x", 0)),
+                        int(off.attrib.get("y", 0)),
+                        int(ext.attrib.get("cx", 0)),
+                        int(ext.attrib.get("cy", 0)),
+                        hx,
+                    ))
+    return banners
+
+
 def extract_fill_hex(el: ET.Element, default_hex: str) -> str:
     sp_pr = next((c for c in el if c.tag.endswith("}spPr") or c.tag.endswith("}tcPr")), None)
     if sp_pr is not None:
@@ -88,21 +179,20 @@ def count_source_elements(src_pptx: Path) -> dict[str, int]:
     notes_n = 0
     with zipfile.ZipFile(src_pptx, "r") as zf:
         names = set(zf.namelist())
-        sfiles = sorted([n for n in names if re.match(r"^ppt/slides/slide\d+\.xml$", n)])
+        sfiles = _ordered_slide_parts(zf)
         slides_n = len(sfiles)
         for idx, sf in enumerate(sfiles, start=1):
             root = ET.fromstring(zf.read(sf))
             tables_n += sum(1 for el in root.iter() if el.tag.endswith("}tbl"))
-            nf = f"ppt/notesSlides/notesSlide{idx}.xml"
+            rf = f"ppt/slides/_rels/{Path(sf).name}.rels"
+            rels_list = list(ET.fromstring(zf.read(rf))) if rf in names else []
+            imgs_n += sum(1 for rel in rels_list if "image" in rel.attrib.get("Type", ""))
+            nf = next((_resolve_rel_target(rel.attrib.get("Target", "")) for rel in rels_list if "notesSlide" in rel.attrib.get("Type", "")), f"ppt/notesSlides/notesSlide{idx}.xml")
             if nf in names:
                 nroot = ET.fromstring(zf.read(nf))
                 ntxt = "".join(t.text or "" for t in nroot.iter() if t.tag.endswith("}t")).strip()
                 if ntxt and ntxt != "No speaker notes.":
                     notes_n += 1
-        for rf in names:
-            if re.match(r"^ppt/slides/_rels/slide\d+\.xml\.rels$", rf):
-                rroot = ET.fromstring(zf.read(rf))
-                imgs_n += sum(1 for rel in rroot if "image" in rel.attrib.get("Type", ""))
     return {"slides": slides_n, "tables": tables_n, "figures": imgs_n, "notes": notes_n}
 
 
@@ -215,6 +305,7 @@ def main() -> int:
 
     tpl_hashes, bg_hex = master_theme_hashes(tpl_path)
     out_hashes, _ = master_theme_hashes(pptx_path)
+    master_banners = _master_top_banner_fills(tpl_path)
     mismatched_masters = [k for k, v in tpl_hashes.items() if out_hashes.get(k) != v]
     template_inherited = len(mismatched_masters) == 0 and bool(tpl_hashes)
     if not template_inherited:
@@ -235,26 +326,22 @@ def main() -> int:
 
     with zipfile.ZipFile(pptx_path, "r") as zf:
         names = set(zf.namelist())
-        sfiles = sorted(
-            [n for n in names if re.match(r"^ppt/slides/slide\d+\.xml$", n)],
-            key=lambda s: int(re.search(r"slide(\d+)\.xml$", s).group(1)),  # type: ignore[union-attr]
-        )
+        sfiles = _ordered_slide_parts(zf)
         for idx, sf in enumerate(sfiles, start=1):
             root = ET.fromstring(zf.read(sf))
             s_fonts: set[str] = set()
             paras_all: list[str] = []
             has_footer_or_num = False
 
-            # Track layout used
-            rels_f = f"ppt/slides/_rels/slide{idx}.xml.rels"
-            if rels_f in names:
-                for rel in ET.fromstring(zf.read(rels_f)):
-                    if "slideLayout" in rel.attrib.get("Type", ""):
-                        layouts_used.append(Path(rel.attrib.get("Target", "")).name)
-                        break
+            # Track layout used & speaker notes via actual slide .rels
+            rels_f = f"ppt/slides/_rels/{Path(sf).name}.rels"
+            rels_list = list(ET.fromstring(zf.read(rels_f))) if rels_f in names else []
+            for rel in rels_list:
+                if "slideLayout" in rel.attrib.get("Type", ""):
+                    layouts_used.append(Path(rel.attrib.get("Target", "")).name)
+                    break
 
-            # Track speaker notes
-            nf = f"ppt/notesSlides/notesSlide{idx}.xml"
+            nf = next((_resolve_rel_target(rel.attrib.get("Target", "")) for rel in rels_list if "notesSlide" in rel.attrib.get("Type", "")), f"ppt/notesSlides/notesSlide{idx}.xml")
             if nf in names:
                 nroot = ET.fromstring(zf.read(nf))
                 ntxt = "".join(t.text or "" for t in nroot.iter() if t.tag.endswith("}t")).strip()
@@ -274,6 +361,13 @@ def main() -> int:
                 local_bg = extract_fill_hex(sp, bg_hex)
                 off = next((e for e in sp.iter() if e.tag.endswith("}off")), None)
                 ext = next((e for e in sp.iter() if e.tag.endswith("}ext")), None)
+                if local_bg == bg_hex and off is not None and ext is not None:
+                    sx, sy = int(off.attrib.get("x", 0)), int(off.attrib.get("y", 0))
+                    scx, scy = int(ext.attrib.get("cx", 0)), int(ext.attrib.get("cy", 0))
+                    for bx, by, bcx, bcy, bhx in master_banners:
+                        if sx >= bx - 100000 and sy >= by - 100000 and (sx + scx) <= (bx + bcx + 100000) and (sy + scy) <= (by + bcy + 100000):
+                            local_bg = bhx
+                            break
                 if idx > 1 and (ph_type == "title" or sp_name == "title") and off is not None:
                     title_xs.append(int(off.attrib.get("x", 0)) / EMU_PER_MM)
                     title_ys.append(int(off.attrib.get("y", 0)) / EMU_PER_MM)
@@ -360,9 +454,8 @@ def main() -> int:
 
             # Check embedded pictures aspect-ratio fidelity
             rid_to_target = {}
-            if rels_f in names:
-                for rel in ET.fromstring(zf.read(rels_f)):
-                    rid_to_target[rel.attrib.get("Id", "")] = rel.attrib.get("Target", "").replace("../", "ppt/")
+            for rel in rels_list:
+                rid_to_target[rel.attrib.get("Id", "")] = _resolve_rel_target(rel.attrib.get("Target", ""))
             for pic in root.iter():
                 if not pic.tag.endswith("}pic"):
                     continue

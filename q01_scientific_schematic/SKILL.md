@@ -46,7 +46,7 @@ Inspect `/app/work/env_probe.json` to determine:
 1. Exact `case_id` and `output_contract` fields required in `/app/output/result.json`.
 2. **Mode routing**:
    - **Edit Mode (`source_preserving_edit`)**: If `/input/` provides an existing `.svg` to revise, DO NOT redraw from scratch unless explicitly instructed to redesign. Use Phase 3B (`svg_source_edit.py`).
-   - **Generate Mode (`generate_from_ir`)**: If generating a new schematic from PDF/text/tables/sketches, use Phase 2 + Phase 3A (`schematic_ir_to_svg.py`).
+   - **Generate Mode (`generate_from_ir`)**: If generating a new schematic from PDF/text/tables/sketches, **ALWAYS** compile via Phase 2 + Phase 3A (`schematic_ir_to_svg.py`)—never hand-code raw SVG from scratch—and verify `audit.passed == true` in Phase 4 before Phase 6.
 3. **Safe Font Stack**: Copy the verified `recommended_font_family` (with real installed CJK + Latin fonts) so Chinese/English labels never render as tofu boxes.
 
 ### Phase 1: Grounded Source Reading (Zero Hallucination)

@@ -91,9 +91,10 @@ def audit_svg(svg_path: Path) -> dict[str, Any]:
 
     cjk_missing_font: list[str] = []
     min_font_px = 999.0
+    root_ff = root.attrib.get("font-family", "").lower()
     for tel in text_elems:
         txt = "".join(tel.itertext()).strip()
-        ff = tel.attrib.get("font-family", "").lower()
+        ff = (tel.attrib.get("font-family") or root_ff).lower()
         if has_cjk(txt) and not any(h in ff for h in CJK_FONT_HINTS):
             cjk_missing_font.append(tel.attrib.get("id", txt[:20]))
         fs_raw = re.sub(r"[^0-9.]", "", tel.attrib.get("font-size", ""))

@@ -205,13 +205,41 @@ def normalize_ga_ir(raw: dict[str, Any]) -> dict[str, Any]:
     return ir
 
 
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    if val is None:
+        return default
+    if isinstance(val, (int, float)):
+        return float(val)
+    s = str(val).strip().replace(",", "")
+    if not s:
+        return default
+    if "±" in s:
+        s = s.split("±", 1)[0].strip()
+    s = s.rstrip("%").strip()
+    try:
+        return float(s)
+    except ValueError:
+        import re as _re
+        m = _re.search(r"[-+]?\d+(?:\.\d+)?", s)
+        return float(m.group(0)) if m else default
+
+
 def normalize_refs(raw: Any) -> list[str]:
     if not raw:
         return []
     if isinstance(raw, str):
         return [s.strip() for s in raw.split(";") if s.strip()]
+    if isinstance(raw, dict):
+        f = str(raw.get("file", "")).strip()
+        loc = str(raw.get("locator", "")).strip()
+        if f and loc:
+            return [f"{f}:{loc}"]
+        return [f or loc] if (f or loc) else []
     if isinstance(raw, list):
-        return [str(x).strip() for x in raw if str(x).strip()]
+        out: list[str] = []
+        for x in raw:
+            out.extend(normalize_refs(x))
+        return out
     return [str(raw)]
 
 
@@ -416,7 +444,8 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
         cjk_tot = count_cjk(title) + sum(count_cjk(str(p.get("title", ""))) for p in panels)
         lang_pref = "zh" if (cjk_tot >= 4 or preset_name == "Academic_CJK") else "en"
 
-    header_h = 68.0
+    title_lines = wrap_text(title, canvas_w - 56.0, title_size, max_lines=2)
+    header_h = 52.0 + (len(title_lines) - 1) * (title_size + 4.0) + (18.0 if subtitle else 0.0)
     legend_h = 64.0
     top_y = header_h + 6.0
     bottom_y = canvas_h - legend_h - 14.0
@@ -502,9 +531,24 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
         content_bottom = py + ph - 12.0 - bullets_h - scale_h
         avail_h = max(90.0, content_bottom - cur_y)
 
-        # 1) Entity Flow mini-diagram (supports 1D linear AND 2D branching/merging/feedback!)
+        # Pre-compute vertical budget across components in this panel so nothing overlaps!
         ef = panel.get("entity_flow")
-        if isinstance(ef, dict) and ef.get("nodes"):
+        bc = panel.get("bar_chart")
+        lc = panel.get("line_chart")
+        ctbl = panel.get("comparison_table")
+        kpi_cards = panel.get("kpi_cards") or []
+        has_ef = isinstance(ef, dict) and bool(ef.get("nodes"))
+        has_bc = isinstance(bc, dict) and bool(bc.get("series"))
+        has_lc = isinstance(lc, dict) and bool(lc.get("series") and lc.get("x_values"))
+        has_ctbl = isinstance(ctbl, dict) and bool(ctbl.get("headers") and ctbl.get("rows"))
+        kpi_h_needed = 68.0 if kpi_cards else 0.0
+        charts_cnt = int(has_bc) + int(has_lc) + int(has_ctbl)
+        ef_budget = avail_h
+        if has_ef and (charts_cnt > 0 or kpi_cards):
+            ef_budget = max(84.0, avail_h - kpi_h_needed - charts_cnt * 124.0)
+
+        # 1) Entity Flow mini-diagram (supports 1D linear AND 2D branching/merging/feedback!)
+        if has_ef:
             ef_nodes = ef["nodes"]
             ef_edges = ef.get("edges") or []
             n_cnt = len(ef_nodes)
@@ -561,10 +605,10 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
                     by_row.setdefault(row_map[r], []).append((c, en))
                 max_c_ef = max(len(v) for v in by_row.values())
                 gap_x_ef = 16.0
-                gap_y_ef = min(30.0, max(20.0, (avail_h - n_rows_ef * 44.0) / max(1, n_rows_ef - 1))) if n_rows_ef > 1 else 20.0
-                nh = min(54.0, max(38.0, (avail_h - gap_y_ef * max(0, n_rows_ef - 1)) / n_rows_ef))
+                gap_y_ef = min(30.0, max(16.0, (ef_budget - n_rows_ef * 40.0) / max(1, n_rows_ef - 1))) if n_rows_ef > 1 else 18.0
+                nh = min(54.0, max(34.0, (ef_budget - gap_y_ef * max(0, n_rows_ef - 1)) / n_rows_ef))
                 total_h_ef = n_rows_ef * nh + max(0, n_rows_ef - 1) * gap_y_ef
-                start_y_ef = cur_y + max(2.0, (avail_h - total_h_ef) / 2.0)
+                start_y_ef = cur_y + max(2.0, (ef_budget - total_h_ef) / 2.0)
                 for ri in range(n_rows_ef):
                     r_items = sorted(by_row.get(ri, []), key=lambda t: t[0])
                     nc_r = max(1, len(r_items))
@@ -578,18 +622,18 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
             elif horizontal_ef:
                 gap = 46.0
                 nw = min(155.0, (inner_w - gap * (n_cnt - 1)) / n_cnt)
-                nh = min(68.0, avail_h * 0.62)
-                ny = cur_y + (avail_h - nh) / 2.0 + 6.0
+                nh = min(68.0, ef_budget * 0.68)
+                ny = cur_y + (ef_budget - nh) / 2.0 + 4.0
                 for ni, en in enumerate(ef_nodes):
                     nx = inner_x + ni * (nw + gap)
                     ef_pos[str(en["id"])] = {"x": nx, "y": ny, "w": nw, "h": nh, "cx": nx + nw / 2.0, "cy": ny + nh / 2.0}
             else:
-                gap = min(34.0, max(24.0, (avail_h - n_cnt * 46.0) / max(1, n_cnt - 1))) if n_cnt > 1 else 28.0
-                nh = min(58.0, max(44.0, (avail_h - gap * max(0, n_cnt - 1)) / max(1, n_cnt)))
+                gap = min(34.0, max(20.0, (ef_budget - n_cnt * 42.0) / max(1, n_cnt - 1))) if n_cnt > 1 else 24.0
+                nh = min(58.0, max(38.0, (ef_budget - gap * max(0, n_cnt - 1)) / max(1, n_cnt)))
                 nw = min(inner_w - 16.0, 224.0)
                 nx = px + (pw - nw) / 2.0
                 total_ef_h = n_cnt * nh + max(0, n_cnt - 1) * gap
-                start_y = cur_y + max(2.0, (avail_h - total_ef_h) / 2.0)
+                start_y = cur_y + max(2.0, (ef_budget - total_ef_h) / 2.0)
                 for ni, en in enumerate(ef_nodes):
                     ny = start_y + ni * (nh + gap)
                     ef_pos[str(en["id"])] = {"x": nx, "y": ny, "w": nw, "h": nh, "cx": nx + nw / 2.0, "cy": ny + nh / 2.0}
@@ -603,7 +647,7 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
                 sp, tp = ef_pos[sid], ef_pos[tid]
                 kind = str(ee.get("kind", "activation"))
                 verif = str(ee.get("verification", "uncertain" if kind == "uncertain" else "verified"))
-                esrc = ";".join(normalize_refs(ee.get("source_ref")))
+                esrc = ";".join(normalize_refs(ee.get("source_ref") or ee.get("source_refs")))
                 dx_e, dy_e = tp["cx"] - sp["cx"], tp["cy"] - sp["cy"]
                 is_horiz_edge = abs(dy_e) < 12.0
                 is_up_edge = dy_e < -12.0
@@ -695,7 +739,7 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
                 if etype not in used_entities:
                     used_entities.append(etype)
                 est = ent_styles.get(etype, ent_styles.get("material", {}))
-                nsrc = ";".join(normalize_refs(en.get("source_ref")))
+                nsrc = ";".join(normalize_refs(en.get("source_ref") or en.get("source_refs")))
                 diagrams_svg.append(
                     f'      <g id="ef-{esc(nid)}" data-entity-id="{esc(nid)}" data-entity-type="{esc(etype)}" '
                     f'data-entity-bbox="{pos["x"]:.1f},{pos["y"]:.1f},{pos["w"]:.1f},{pos["h"]:.1f}" '
@@ -727,28 +771,24 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
                 trace_entities.append({"panel": pid, "id": nid, "label": lbl, "entity_type": etype, "source_refs": normalize_refs(en.get("source_ref"))})
             diagrams_svg.extend(edge_label_elems)
             diagrams_svg.append("    </g>")
-            cur_y += avail_h
+            cur_y += ef_budget + (8.0 if (charts_cnt > 0 or kpi_cards) else 0.0)
 
         # 2) Data-bound SVG micro-bar chart (compact auto-balancing + dynamic right-margin!)
-        bc = panel.get("bar_chart")
-        lc = panel.get("line_chart")
-        ctbl = panel.get("comparison_table")
-        kpi_cards = panel.get("kpi_cards") or []
-        kpi_h_needed = 68.0 if kpi_cards else 0.0
-        if isinstance(bc, dict) and bc.get("series"):
+        rem_h = max(90.0, content_bottom - cur_y)
+        if has_bc:
             series = bc["series"]
-            natural_h = min(avail_h - kpi_h_needed - 8.0, 58.0 + len(series) * 42.0)
-            chart_h = max(112.0, natural_h)
+            natural_h = min(rem_h - kpi_h_needed - 8.0, 58.0 + len(series) * 42.0)
+            chart_h = max(106.0, natural_h)
             cx0 = inner_x
             cy0 = cur_y
             cw = inner_w
             unit = str(bc.get("unit", ""))
 
-            raw_max = max((float(s.get("value", 0)) + float(s.get("err", 0)) for s in series), default=100.0)
-            max_v = float(bc.get("max_value") or raw_max * 1.15)
+            raw_max = max((_safe_float(s.get("value", 0)) + _safe_float(s.get("err", 0)) for s in series), default=100.0)
+            max_v = _safe_float(bc.get("max_value"), raw_max * 1.15) if bc.get("max_value") is not None else raw_max * 1.15
             max_v = max(max_v, raw_max * 1.05, 1e-6)
 
-            val_strings = [f"{float(s.get('value', 0)):g}{unit}{(' ' + str(s.get('sig', ''))) if s.get('sig') else ''}" for s in series]
+            val_strings = [f"{_safe_float(s.get('value', 0)):g}{unit}{(' ' + str(s.get('sig', ''))) if s.get('sig') else ''}" for s in series]
             max_val_w = max((text_visual_width(vs, caption_size) for vs in val_strings), default=36.0)
             max_lbl_w = max((text_visual_width(str(s.get("label", s.get("id", ""))), caption_size) for s in series), default=48.0)
 
@@ -796,12 +836,12 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
             for si, (item, vstr) in enumerate(zip(series, val_strings)):
                 sid = str(item.get("id", f"s{si}"))
                 lbl = str(item.get("label", sid))
-                lbl_fit = wrap_text(lbl, label_col_w - 8.0, caption_size, max_lines=1)[0]
-                val = float(item.get("value", 0.0))
-                err = float(item.get("err", 0.0))
+                lbl_fit = (wrap_text(lbl, label_col_w - 8.0, caption_size, max_lines=1) or [""])[0]
+                val = _safe_float(item.get("value", 0.0))
+                err = _safe_float(item.get("err", 0.0))
                 grp = str(item.get("group", lbl))
                 bcolor = get_group_color(grp)
-                ssrc = ";".join(normalize_refs(item.get("source_ref")))
+                ssrc = ";".join(normalize_refs(item.get("source_ref") or item.get("source_refs")))
                 by = top_bar_y + si * row_h + (row_h - bar_h) / 2.0
                 bw = max(2.0, (val / max_v) * bar_area_w)
 
@@ -844,16 +884,16 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
             cur_y = cy0 + chart_h + 10.0
 
         # 2b) Data-bound SVG mini line_chart (multi-series trend/kinetics + dashed grid + error bands)
-        if isinstance(lc, dict) and lc.get("series") and lc.get("x_values"):
+        if has_lc:
             x_vals = [str(xv) for xv in lc["x_values"]]
             l_series = lc["series"]
-            lc_h = max(126.0, min(avail_h - kpi_h_needed - 8.0, 195.0))
+            lc_h = max(118.0, min(max(118.0, content_bottom - cur_y - kpi_h_needed - 8.0), 195.0))
             lx0, ly0, lcw = inner_x, cur_y, inner_w
             unit_y = str(lc.get("unit", ""))
-            all_y = [float(v) + float(e) for s in l_series for v, e in zip(s.get("values", []), s.get("err", [0]*len(s.get("values", []))))]
-            all_y_lo = [float(v) - float(e) for s in l_series for v, e in zip(s.get("values", []), s.get("err", [0]*len(s.get("values", []))))]
-            y_min_l = float(lc.get("y_min", min(all_y_lo + [0.0]) if all_y_lo else 0.0))
-            y_max_l = float(lc.get("y_max", (max(all_y) * 1.15) if all_y else 1.0))
+            all_y = [_safe_float(v) + _safe_float(e) for s in l_series for v, e in zip(s.get("values", []), s.get("err", [0]*len(s.get("values", []))))]
+            all_y_lo = [_safe_float(v) - _safe_float(e) for s in l_series for v, e in zip(s.get("values", []), s.get("err", [0]*len(s.get("values", []))))]
+            y_min_l = _safe_float(lc.get("y_min"), min(all_y_lo + [0.0]) if all_y_lo else 0.0) if lc.get("y_min") is not None else (min(all_y_lo + [0.0]) if all_y_lo else 0.0)
+            y_max_l = _safe_float(lc.get("y_max"), (max(all_y) * 1.15) if all_y else 1.0) if lc.get("y_max") is not None else ((max(all_y) * 1.15) if all_y else 1.0)
             y_max_l = max(y_max_l, y_min_l + 1e-6)
 
             charts_svg.append(f'    <g id="{esc(pid)}-line-chart" data-chart-type="line" data-panel="{esc(pid)}">')
@@ -888,9 +928,9 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
                 lbl = str(ser.get("label", sid))
                 grp = str(ser.get("group", lbl))
                 col = get_group_color(grp)
-                ssrc = ";".join(normalize_refs(ser.get("source_ref")))
-                vals = [float(v) for v in ser.get("values", [])]
-                errs = [float(e) for e in ser.get("err", [0.0] * len(vals))]
+                ssrc = ";".join(normalize_refs(ser.get("source_ref") or ser.get("source_refs")))
+                vals = [_safe_float(v) for v in ser.get("values", [])]
+                errs = [_safe_float(e) for e in ser.get("err", [0.0] * len(vals))]
                 pts_l = [(x_coords[i], py_b - ((vals[i] - y_min_l) / (y_max_l - y_min_l)) * ph_l) for i in range(min(len(vals), len(x_coords)))]
                 if len(pts_l) >= 2:
                     if any(e > 0 for e in errs):
@@ -906,7 +946,7 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
             cur_y = ly0 + lc_h + 10.0
 
         # 2c) Compact comparison_table inside panel
-        if isinstance(ctbl, dict) and ctbl.get("headers") and ctbl.get("rows"):
+        if has_ctbl:
             headers_t = [str(h) for h in ctbl["headers"]]
             rows_t = [[str(c) for c in r] for r in ctbl["rows"]]
             ncols_t = max(1, len(headers_t))
@@ -914,7 +954,7 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
             row_h_t = 22.0
             tbl_h_c = 24.0 + nrows_t * row_h_t
             tx0, ty0, tw_c = inner_x, cur_y, inner_w
-            tsrc = ";".join(normalize_refs(ctbl.get("source_ref")))
+            tsrc = ";".join(normalize_refs(ctbl.get("source_ref") or ctbl.get("source_refs")))
             tid_c = str(ctbl.get("id", f"tbl_{pid}"))
             charts_svg.append(f'    <g id="table-{esc(tid_c)}" data-table-id="{esc(tid_c)}" data-panel="{esc(pid)}" data-source-ref="{esc(tsrc)}">')
             charts_svg.append(f'      <rect x="{tx0:.1f}" y="{ty0:.1f}" width="{tw_c:.1f}" height="{tbl_h_c:.1f}" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>')
@@ -924,14 +964,14 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
             hy_t = ty0 + 22.0
             charts_svg.append(f'      <rect x="{tx0:.1f}" y="{hy_t:.1f}" width="{tw_c:.1f}" height="{row_h_t:.1f}" fill="{esc(hdr_fill)}"/>')
             for ci, htxt in enumerate(headers_t):
-                hfit = wrap_text(htxt, col_w_t - 6.0, caption_size - 0.6, max_lines=1)[0]
+                hfit = (wrap_text(htxt, col_w_t - 6.0, caption_size - 0.6, max_lines=1) or [""])[0]
                 charts_svg.append(f'      <text x="{tx0 + (ci + 0.5) * col_w_t:.1f}" y="{hy_t + 14.5:.1f}" text-anchor="middle" font-family="{esc(font_family)}" font-size="{caption_size - 0.6:.1f}" font-weight="700" fill="#FFFFFF">{esc(hfit)}</text>')
             for ri, rdata in enumerate(rows_t):
                 ry_t = hy_t + (ri + 1) * row_h_t
                 if ri % 2 == 1:
                     charts_svg.append(f'      <rect x="{tx0 + 0.5:.1f}" y="{ry_t:.1f}" width="{tw_c - 1.0:.1f}" height="{row_h_t:.1f}" fill="#F8FAFC"/>')
                 for ci in range(ncols_t):
-                    cval = wrap_text(rdata[ci] if ci < len(rdata) else "", col_w_t - 6.0, caption_size - 0.7, max_lines=1)[0]
+                    cval = (wrap_text(rdata[ci] if ci < len(rdata) else "", col_w_t - 6.0, caption_size - 0.7, max_lines=1) or [""])[0]
                     fw_c = "700" if ci == 0 else "400"
                     charts_svg.append(f'      <text x="{tx0 + (ci + 0.5) * col_w_t:.1f}" y="{ry_t + 14.5:.1f}" text-anchor="middle" font-family="{esc(font_family)}" font-size="{caption_size - 0.7:.1f}" font-weight="{fw_c}" fill="#1E293B">{esc(cval)}</text>')
             charts_svg.append("    </g>")
@@ -948,13 +988,13 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
             for ki, kc in enumerate(kpi_cards):
                 kid = str(kc.get("id", f"kpi_{pid}_{ki}"))
                 kx = inner_x + ki * (kw + kgap)
-                ksrc = ";".join(normalize_refs(kc.get("source_ref")))
-                klbl = wrap_text(str(kc.get("label", "")), kw - 18.0, caption_size, max_lines=1)[0] if kc.get("label") else ""
+                ksrc = ";".join(normalize_refs(kc.get("source_ref") or kc.get("source_refs")))
+                klbl = (wrap_text(str(kc.get("label", "")), kw - 18.0, caption_size, max_lines=1) or [""])[0] if kc.get("label") else ""
                 kval = str(kc.get("value", ""))
                 kv_fs = panel_hdr_size + 3.0
                 while kv_fs > 10.5 and text_visual_width(kval, kv_fs) > kw - 18.0:
                     kv_fs -= 1.0
-                knote = wrap_text(str(kc.get("note", "")), kw - 18.0, caption_size - 0.3, max_lines=1)[0] if kc.get("note") else ""
+                knote = (wrap_text(str(kc.get("note", "")), kw - 18.0, caption_size - 0.3, max_lines=1) or [""])[0] if kc.get("note") else ""
 
                 charts_svg.append(f'    <g id="kpi-{esc(kid)}" data-kpi-id="{esc(kid)}" data-source-ref="{esc(ksrc)}">')
                 charts_svg.append(
@@ -1067,6 +1107,64 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
             f'{mid_x:.1f},{mid_y + 8:.1f}" fill="#475569"/>'
         )
 
+    # Layer 6: Auto-Bilingual Multi-Row Shape-Matched Synchronized Legend (auto-expands canvas_h if wrapped)
+    leg_y = bottom_y + 10.0
+    leg_w = canvas_w - 56.0
+    leg_lbl_key = "label_zh" if lang_pref == "zh" else "label_en"
+    leg_items_svg: list[str] = []
+
+    lx_start = 42.0
+    ly_cur = leg_y + 21.0
+    ent_hdr = "核心实体:" if lang_pref == "zh" else "Entities:"
+    leg_items_svg.append(f'    <text x="{lx_start:.1f}" y="{ly_cur:.1f}" font-family="{esc(font_family)}" font-size="{caption_size + 0.4:.1f}" font-weight="700" fill="#0F172A">{esc(ent_hdr)}</text>')
+    lx_wrap_x = lx_start + text_visual_width(ent_hdr, caption_size + 0.4) + 12.0
+    lx = lx_wrap_x
+    for et in used_entities:
+        est = ent_styles.get(et, {})
+        elbl = str(est.get(leg_lbl_key) or est.get("label_en") or et.title())
+        item_w = max(106.0, text_visual_width(elbl, caption_size) + 36.0)
+        if lx > lx_wrap_x and lx + item_w > canvas_w - 40.0:
+            lx = lx_wrap_x
+            ly_cur += 20.0
+        leg_items_svg.append(f'    <g data-legend-entity="{esc(et)}" data-legend-x="{lx:.1f}" data-legend-w="{item_w:.1f}">')
+        leg_items_svg.append(render_legend_swatch(et, lx, ly_cur - 9.5, est.get("fill", "#E8F1FA"), est.get("stroke", "#0072B2")))
+        leg_items_svg.append(f'      <text x="{lx + 21:.1f}" y="{ly_cur:.1f}" font-family="{esc(font_family)}" font-size="{caption_size:.1f}" fill="#1E293B">{esc(elbl)}</text>')
+        leg_items_svg.append("    </g>")
+        lx += item_w
+
+    ly2 = ly_cur + 22.0
+    lx2 = 42.0
+    if used_groups:
+        grp_hdr = "数据分组:" if lang_pref == "zh" else "Data Series:"
+        leg_items_svg.append(f'    <text x="{lx2:.1f}" y="{ly2:.1f}" font-family="{esc(font_family)}" font-size="{caption_size + 0.4:.1f}" font-weight="700" fill="#0F172A">{esc(grp_hdr)}</text>')
+        lx2_wrap_x = lx2 + text_visual_width(grp_hdr, caption_size + 0.4) + 12.0
+        lx2 = lx2_wrap_x
+        for gname, ghex in used_groups:
+            item_w = max(96.0, text_visual_width(gname, caption_size) + 34.0)
+            if lx2 > lx2_wrap_x and lx2 + item_w > canvas_w - 40.0:
+                lx2 = lx2_wrap_x
+                ly2 += 20.0
+            leg_items_svg.append(f'    <g data-legend-group="{esc(gname)}" data-legend-x="{lx2:.1f}" data-legend-w="{item_w:.1f}">')
+            leg_items_svg.append(f'      <rect x="{lx2:.1f}" y="{ly2 - 9:.1f}" width="14" height="11" rx="2.5" fill="{esc(ghex)}" stroke="#1E293B" stroke-width="0.6"/>')
+            leg_items_svg.append(f'      <text x="{lx2 + 19:.1f}" y="{ly2:.1f}" font-family="{esc(font_family)}" font-size="{caption_size:.1f}" fill="#1E293B">{esc(gname)}</text>')
+            leg_items_svg.append("    </g>")
+            lx2 += item_w
+
+    read_note = (
+        "阅读顺序: 01 问题 → 02 方法 → 03 核心结果 → 04 结论"
+        if lang_pref == "zh"
+        else "Reading order: 01 Problem → 02 Method → 03 Core Results → 04 Conclusion"
+    )
+    read_w = text_visual_width(read_note, caption_size - 0.3)
+    if lx2 + read_w <= canvas_w - 54.0:
+        leg_items_svg.append(
+            f'    <text x="{canvas_w - 40:.1f}" y="{ly2:.1f}" text-anchor="end" font-family="{esc(font_family)}" '
+            f'font-size="{caption_size - 0.3:.1f}" fill="#64748B">{esc(read_note)}</text>'
+        )
+
+    leg_box_h = max(legend_h - 6.0, (ly2 + 12.0) - leg_y)
+    canvas_h = max(canvas_h, leg_y + leg_box_h + 10.0)
+
     bg_color = preset.get("background", "#FFFFFF")
     svg_parts: list[str] = [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -1088,74 +1186,26 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
         *charts_svg,
         "  </g>",
         '  <g id="layer-annotations">',
-        f'    <text id="ga-title" x="28" y="30" font-family="{esc(font_family)}" font-size="{title_size:.1f}" font-weight="800" fill="#0F172A">{esc(title)}</text>',
     ]
-    if subtitle:
+    for tli, tline in enumerate(title_lines):
+        tid_a = ' id="ga-title"' if tli == 0 else ""
+        ty_a = 28.0 + tli * (title_size + 4.0)
         svg_parts.append(
-            f'    <text id="ga-subtitle" x="28" y="50" font-family="{esc(font_family)}" font-size="{caption_size + 1.0:.1f}" fill="#475569">{esc(subtitle)}</text>'
+            f'    <text{tid_a} x="28" y="{ty_a:.1f}" font-family="{esc(font_family)}" font-size="{title_size:.1f}" font-weight="800" fill="#0F172A">{esc(tline)}</text>'
         )
-    pbadge = (
-        f"预设: {preset_name} | 布局: {layout} | 色盲安全 Okabe-Ito"
-        if lang_pref == "zh"
-        else f"Preset: {preset_name} | Layout: {layout} | Colorblind-Safe Okabe-Ito"
-    )
-    pbw = text_visual_width(pbadge, 8.4) + 18.0
-    pbx = canvas_w - 28.0 - pbw
-    svg_parts.append(f'    <rect x="{pbx:.1f}" y="13" width="{pbw:.1f}" height="21" rx="10.5" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.0"/>')
-    svg_parts.append(
-        f'    <text id="preset-badge" x="{pbx + pbw/2:.1f}" y="27" text-anchor="middle" '
-        f'font-family="{esc(font_family)}" font-size="8.4" font-weight="600" fill="#334155">{esc(pbadge)}</text>'
-    )
+    if subtitle:
+        sub_y = 28.0 + (len(title_lines) - 1) * (title_size + 4.0) + 19.0
+        svg_parts.append(
+            f'    <text id="ga-subtitle" x="28" y="{sub_y:.1f}" font-family="{esc(font_family)}" font-size="{caption_size + 1.0:.1f}" fill="#475569">{esc(subtitle)}</text>'
+        )
     svg_parts.extend(annots_svg)
     svg_parts.append("  </g>")
-
-    # Layer 6: Auto-Bilingual Shape-Matched Synchronized Legend
-    leg_y = bottom_y + 10.0
-    leg_w = canvas_w - 56.0
-    leg_lbl_key = "label_zh" if lang_pref == "zh" else "label_en"
     svg_parts.append('  <g id="layer-legend">')
     svg_parts.append(
-        f'    <rect id="legend-box" x="28" y="{leg_y:.1f}" width="{leg_w:.1f}" height="{legend_h - 6:.1f}" rx="9" '
+        f'    <rect id="legend-box" x="28" y="{leg_y:.1f}" width="{leg_w:.1f}" height="{leg_box_h:.1f}" rx="9" '
         f'fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.1"/>'
     )
-    lx = 42.0
-    ly1 = leg_y + 21.0
-    ent_hdr = "核心实体:" if lang_pref == "zh" else "Entities:"
-    svg_parts.append(f'    <text x="{lx:.1f}" y="{ly1:.1f}" font-family="{esc(font_family)}" font-size="{caption_size + 0.4:.1f}" font-weight="700" fill="#0F172A">{esc(ent_hdr)}</text>')
-    lx += text_visual_width(ent_hdr, caption_size + 0.4) + 12.0
-    for et in used_entities:
-        est = ent_styles.get(et, {})
-        elbl = str(est.get(leg_lbl_key) or est.get("label_en") or et.title())
-        svg_parts.append(f'    <g data-legend-entity="{esc(et)}">')
-        svg_parts.append(render_legend_swatch(et, lx, ly1 - 9.5, est.get("fill", "#E8F1FA"), est.get("stroke", "#0072B2")))
-        svg_parts.append(f'      <text x="{lx + 21:.1f}" y="{ly1:.1f}" font-family="{esc(font_family)}" font-size="{caption_size:.1f}" fill="#1E293B">{esc(elbl)}</text>')
-        svg_parts.append("    </g>")
-        lx += max(106.0, text_visual_width(elbl, caption_size) + 36.0)
-
-    lx2 = 42.0
-    ly2 = leg_y + 44.0
-    if used_groups:
-        grp_hdr = "数据分组:" if lang_pref == "zh" else "Data Series:"
-        svg_parts.append(f'    <text x="{lx2:.1f}" y="{ly2:.1f}" font-family="{esc(font_family)}" font-size="{caption_size + 0.4:.1f}" font-weight="700" fill="#0F172A">{esc(grp_hdr)}</text>')
-        lx2 += text_visual_width(grp_hdr, caption_size + 0.4) + 12.0
-        for gname, ghex in used_groups:
-            svg_parts.append(f'    <g data-legend-group="{esc(gname)}">')
-            svg_parts.append(f'      <rect x="{lx2:.1f}" y="{ly2 - 9:.1f}" width="14" height="11" rx="2.5" fill="{esc(ghex)}" stroke="#1E293B" stroke-width="0.6"/>')
-            svg_parts.append(f'      <text x="{lx2 + 19:.1f}" y="{ly2:.1f}" font-family="{esc(font_family)}" font-size="{caption_size:.1f}" fill="#1E293B">{esc(gname)}</text>')
-            svg_parts.append("    </g>")
-            lx2 += max(96.0, text_visual_width(gname, caption_size) + 34.0)
-
-    read_note = (
-        "阅读顺序: 01 问题 → 02 方法 → 03 核心结果 → 04 结论"
-        if lang_pref == "zh"
-        else "Reading order: 01 Problem → 02 Method → 03 Core Results → 04 Conclusion"
-    )
-    read_w = text_visual_width(read_note, caption_size - 0.3)
-    if lx2 + read_w <= canvas_w - 54.0:
-        svg_parts.append(
-            f'    <text x="{canvas_w - 40:.1f}" y="{ly2:.1f}" text-anchor="end" font-family="{esc(font_family)}" '
-            f'font-size="{caption_size - 0.3:.1f}" fill="#64748B">{esc(read_note)}</text>'
-        )
+    svg_parts.extend(leg_items_svg)
     svg_parts.append("  </g>")
     svg_parts.append("</svg>\n")
 

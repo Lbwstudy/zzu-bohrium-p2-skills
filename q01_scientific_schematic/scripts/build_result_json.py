@@ -43,13 +43,26 @@ def extract_contract_keys(case_data: dict[str, Any]) -> list[str]:
 def collect_sources(trace: dict[str, Any]) -> list[dict[str, Any]]:
     seen: set[str] = set()
     sources: list[dict[str, Any]] = []
-    for section in ("containers", "nodes", "edges"):
+    for section, kind in (("containers", "container"), ("nodes", "node"), ("edges", "edge")):
         for item in trace.get(section, []):
+            eid = str(item.get("entity_id") or item.get("edge_id") or item.get("id") or item.get("svg_id") or "")
             for ref in item.get("source_refs", []):
-                key = json.dumps(ref, sort_keys=True, ensure_ascii=False)
+                if isinstance(ref, str):
+                    sref = ref.strip()
+                    ref_obj = {"id": eid, "kind": kind, "source_ref": sref}
+                elif isinstance(ref, dict):
+                    f = str(ref.get("file", "")).strip()
+                    loc = str(ref.get("locator", "")).strip()
+                    sref = f"{f}:{loc}" if (f and loc) else (f or loc)
+                    ref_obj = {"id": eid, "kind": kind, "source_ref": sref, **ref}
+                else:
+                    continue
+                if not sref:
+                    continue
+                key = f"{eid}|{kind}|{sref}"
                 if key not in seen:
                     seen.add(key)
-                    sources.append(ref)
+                    sources.append(ref_obj)
     return sources
 
 

@@ -69,6 +69,15 @@ def wrap_text(text: str, max_width_px: float, font_size_px: float, max_lines: in
     text = (text or "").strip()
     if not text:
         return []
+    if "\n" in text:
+        out: list[str] = []
+        for seg in text.splitlines():
+            seg = seg.strip()
+            if seg:
+                out.extend(wrap_text(seg, max_width_px, font_size_px, max_lines=max(1, max_lines - len(out))))
+            if len(out) >= max_lines:
+                break
+        return out[:max_lines]
     if estimate_text_width(text, font_size_px) <= max_width_px:
         return [text]
     lines: list[str] = []
@@ -106,11 +115,128 @@ def wrap_text(text: str, max_width_px: float, font_size_px: float, max_lines: in
     return lines[:max_lines] if lines else [text]
 
 
-def format_source_ref(refs: list[dict[str, Any]] | None) -> str:
+def _norm_refs_list(raw: Any) -> list[dict[str, str]]:
+    if not raw:
+        return []
+    if isinstance(raw, str):
+        return [{"file": s.strip(), "locator": ""} for s in raw.split(";") if s.strip()]
+    if isinstance(raw, dict):
+        return [{"file": str(raw.get("file", "")).strip(), "locator": str(raw.get("locator", "")).strip(), "quote": str(raw.get("quote", "")).strip()}]
+    if isinstance(raw, list):
+        out: list[dict[str, str]] = []
+        for item in raw:
+            out.extend(_norm_refs_list(item))
+        return out
+    return [{"file": str(raw), "locator": ""}]
+
+
+def normalize_schematic_ir(raw: dict[str, Any]) -> dict[str, Any]:
+    """Normalize common LLM-authored IR aliases and source_ref/source_refs formats without mutating caller."""
+    ir = dict(raw)
+    conts = []
+    for ci, c in enumerate(list(ir.get("containers") or []), start=1):
+        nc = dict(c)
+        nc.setdefault("id", f"c{ci}")
+        if not nc.get("label"):
+            nc["label"] = nc.get("name") or nc.get("title") or nc["id"]
+        if not nc.get("parent_id") and nc.get("parent"):
+            nc["parent_id"] = nc["parent"]
+        nc["source_refs"] = _norm_refs_list(nc.get("source_refs") or nc.get("source_ref"))
+        conts.append(nc)
+    ir["containers"] = conts
+
+    nodes = []
+    for ni, n in enumerate(list(ir.get("nodes") or []), start=1):
+        nn = dict(n)
+        nn.setdefault("id", f"n{ni}")
+        if not nn.get("label"):
+            nn["label"] = nn.get("name") or nn.get("title") or nn["id"]
+        if not nn.get("container_id"):
+            nn["container_id"] = nn.get("container") or nn.get("parent")
+        if not nn.get("category") and nn.get("group"):
+            nn["category"] = nn["group"]
+        nn["source_refs"] = _norm_refs_list(nn.get("source_refs") or nn.get("source_ref"))
+        nodes.append(nn)
+    ir["nodes"] = nodes
+
+    edges = []
+    for ei, e in enumerate(list(ir.get("edges") or []), start=1):
+        ne = dict(e)
+        ne.setdefault("id", f"e{ei}")
+        if not ne.get("source") and ne.get("from"):
+            ne["source"] = ne["from"]
+        if not ne.get("target") and ne.get("to"):
+            ne["target"] = ne["to"]
+        if not ne.get("relation"):
+            ne["relation"] = ne.get("type") or ne.get("kind") or "causality"
+        ne["source_refs"] = _norm_refs_list(ne.get("source_refs") or ne.get("source_ref"))
+        edges.append(ne)
+    ir["edges"] = edges
+    return ir
+
+
+def polyline_to_path_d(pts: list[tuple[float, float]], dash_spec: str = "") -> str:
+    """Convert polyline into solid or explicit-subpath dashed SVG path `d` for 100% PyMuPDF/librsvg parity."""
+    if len(pts) < 2:
+        return ""
+    pattern: list[float] = []
+    if dash_spec and dash_spec.strip():
+        for tok in dash_spec.replace(" ", ",").split(","):
+            tok = tok.strip()
+            if tok:
+                try:
+                    val = float(tok)
+                    if val > 0:
+                        pattern.append(val)
+                except ValueError:
+                    pass
+    if len(pattern) == 1:
+        pattern = [pattern[0], pattern[0]]
+    if not pattern:
+        return "M " + " L ".join(f"{px:.1f},{py:.1f}" for px, py in pts)
+
+    subpaths: list[str] = []
+    pat_idx = 0
+    rem = pattern[0]
+    drawing = True
+    for i in range(len(pts) - 1):
+        x1, y1 = pts[i]
+        x2, y2 = pts[i + 1]
+        seg_len = math.hypot(x2 - x1, y2 - y1)
+        if seg_len < 1e-4:
+            continue
+        ux, uy = (x2 - x1) / seg_len, (y2 - y1) / seg_len
+        pos = 0.0
+        while pos < seg_len - 1e-4:
+            step = min(rem, seg_len - pos)
+            sx, sy = x1 + ux * pos, y1 + uy * pos
+            ex, ey = x1 + ux * (pos + step), y1 + uy * (pos + step)
+            if drawing and step >= 0.4:
+                subpaths.append(f"M {sx:.1f},{sy:.1f} L {ex:.1f},{ey:.1f}")
+            pos += step
+            rem -= step
+            if rem <= 1e-4:
+                pat_idx = (pat_idx + 1) % len(pattern)
+                rem = pattern[pat_idx]
+                drawing = (pat_idx % 2 == 0)
+    return " ".join(subpaths) if subpaths else f"M {pts[0][0]:.1f},{pts[0][1]:.1f} L {pts[-1][0]:.1f},{pts[-1][1]:.1f}"
+
+
+def format_source_ref(refs: Any) -> str:
     if not refs:
         return "unspecified"
+    if isinstance(refs, str):
+        return refs.strip() or "unspecified"
+    if isinstance(refs, dict):
+        refs = [refs]
     parts: list[str] = []
     for r in refs:
+        if isinstance(r, str):
+            if r.strip():
+                parts.append(r.strip())
+            continue
+        if not isinstance(r, dict):
+            continue
         f = str(r.get("file", "")).strip()
         loc = str(r.get("locator", "")).strip()
         if f and loc:
@@ -257,11 +383,12 @@ def compute_container_depths(containers: list[dict[str, Any]]) -> dict[str, int]
 
 
 def layout_and_compile(
-    ir: dict[str, Any],
+    raw_ir: dict[str, Any],
     presets_cfg: dict[str, Any],
     font_family: str,
     data_csv: Path | None = None,
 ) -> tuple[str, dict[str, Any]]:
+    ir = normalize_schematic_ir(raw_ir)
     font_family = (font_family or DEFAULT_FONT_STACK).replace('"', "'")
     csv_updates = apply_csv_data_binding(ir, data_csv)
 
@@ -689,11 +816,12 @@ def layout_and_compile(
             cx += iw + 18.0
         return placed, (cy + row_h if items else 0.0)
 
+    is_zh = any(0x2E80 <= ord(ch) <= 0x9FFF for ch in (title_text + " ".join(str(n.get("label", "")) for n in nodes)))
     cat_items_w = [(cid, 28.0 + estimate_text_width(str(categories.get(cid, {}).get("label", cid)), fs_legend)) for cid in active_cat_ids]
     rel_items_w = []
     for rel in active_rel_ids:
         rst = relation_styles.get(rel, {})
-        rlab = str(rst.get("label_en") or rel.title())
+        rlab = str((rst.get("label_zh") if is_zh else None) or rst.get("label_en") or rel.title())
         rel_items_w.append((rel, 40.0 + estimate_text_width(rlab, fs_legend)))
 
     cat_placed, cat_h = layout_legend_rows(cat_items_w, legend_x + 92.0, legend_w - 108.0, 22.0)
@@ -895,10 +1023,18 @@ def layout_and_compile(
             x2, y2 = p2["x"], c2y + offset
             dx = max(24.0, (x2 - x1) * 0.45)
             if abs(y1 - y2) < 4.0:
-                path_d = f"M {x1:.1f},{y1:.1f} L {x2:.1f},{y2:.1f}"
+                path_d = polyline_to_path_d([(x1, y1), (x2, y2)], rst.get("dasharray", ""))
                 lx, ly = (x1 + x2) / 2.0, y1 - 8.0
             else:
-                path_d = f"M {x1:.1f},{y1:.1f} C {x1 + dx:.1f},{y1:.1f} {x2 - dx:.1f},{y2:.1f} {x2:.1f},{y2:.1f}"
+                if rst.get("dasharray"):
+                    c_pts = []
+                    for k in range(17):
+                        t = k / 16.0
+                        mt = 1.0 - t
+                        c_pts.append((mt**3 * x1 + 3 * mt**2 * t * (x1 + dx) + 3 * mt * t**2 * (x2 - dx) + t**3 * x2, mt**3 * y1 + 3 * mt**2 * t * y1 + 3 * mt * t**2 * y2 + t**3 * y2))
+                    path_d = polyline_to_path_d(c_pts, rst.get("dasharray", ""))
+                else:
+                    path_d = f"M {x1:.1f},{y1:.1f} C {x1 + dx:.1f},{y1:.1f} {x2 - dx:.1f},{y2:.1f} {x2:.1f},{y2:.1f}"
                 # Evaluate true cubic Bezier point (stagger t slightly for multi-branch fan-out so branches never cross pills)
                 t_pos = 0.50 if fan_k <= 1 else (0.58 if fan_rank == 0 else 0.44)
                 mt = 1.0 - t_pos
@@ -1172,9 +1308,10 @@ def layout_and_compile(
     )
     if cat_placed:
         row_y0 = legend_y + 18.0
+        ent_hdr = "实体分类:" if is_zh else "Entities:"
         svg_lines.append(
             f'    <text x="{legend_x + 12.0:.1f}" y="{row_y0:.1f}" font-family="{xml_escape(font_family)}" '
-            f'font-size="{fs_legend:.1f}" font-weight="700" fill="#334155">Entities:</text>'
+            f'font-size="{fs_legend:.1f}" font-weight="700" fill="#334155">{ent_hdr}</text>'
         )
         for cid, ix, iy in cat_placed:
             cat = categories.get(cid, {})
@@ -1201,22 +1338,22 @@ def layout_and_compile(
 
     if rel_placed:
         row_y1 = legend_y + 18.0 + cat_h + (8.0 if cat_h else 0.0)
+        rel_hdr = "关系类型:" if is_zh else "Relations:"
         svg_lines.append(
             f'    <text x="{legend_x + 12.0:.1f}" y="{row_y1:.1f}" font-family="{xml_escape(font_family)}" '
-            f'font-size="{fs_legend:.1f}" font-weight="700" fill="#334155">Relations:</text>'
+            f'font-size="{fs_legend:.1f}" font-weight="700" fill="#334155">{rel_hdr}</text>'
         )
         for rel, ix, iy in rel_placed:
             rst = relation_styles.get(rel, {"stroke": "#1F2937", "stroke_width": 1.6, "marker_end": "arrow-solid"})
             ry = row_y1 + iy
             r_col = str(rst.get("stroke", "#1F2937"))
-            dash = f' stroke-dasharray="{rst["dasharray"]}"' if rst.get("dasharray") else ""
             m_end_id = str(rst.get("marker_end") or "")
             m_start_id = str(rst.get("marker_start") or "")
             ly_mid = ry - 3.5
+            ld = polyline_to_path_d([(ix, ly_mid), (ix + 28.0, ly_mid)], str(rst.get("dasharray", "")))
             svg_lines.append(
-                f'    <line data-legend-rel="{xml_escape(rel)}" x1="{ix:.1f}" y1="{ly_mid:.1f}" '
-                f'x2="{ix + 28.0:.1f}" y2="{ly_mid:.1f}" stroke="{r_col}" '
-                f'stroke-width="{rst.get("stroke_width", 1.6)}"{dash}/>'
+                f'    <path data-legend-rel="{xml_escape(rel)}" d="{ld}" fill="none" stroke="{r_col}" '
+                f'stroke-width="{rst.get("stroke_width", 1.6)}" stroke-linecap="round"/>'
             )
             # Explicit inline vector endpoint glyphs on legend relation samples so ALL renderers show T-bars/arrows/diamonds
             if m_start_id:
@@ -1230,7 +1367,7 @@ def layout_and_compile(
             elif m_end_id:
                 fill_l = "#FFFFFF" if m_end_id == "arrow-uncertain" else r_col
                 svg_lines.append(f'    <polygon points="{ix + 28.0:.1f},{ly_mid:.1f} {ix + 20.5:.1f},{ly_mid - 3.6:.1f} {ix + 22.5:.1f},{ly_mid:.1f} {ix + 20.5:.1f},{ly_mid + 3.6:.1f}" fill="{fill_l}" stroke="{r_col}" stroke-width="1.0"/>')
-            rlab = str(rst.get("label_en") or rel.title())
+            rlab = str((rst.get("label_zh") if is_zh else None) or rst.get("label_en") or rel.title())
             svg_lines.append(
                 f'    <text x="{ix + 36.0:.1f}" y="{ry:.1f}" font-family="{xml_escape(font_family)}" '
                 f'font-size="{fs_legend:.1f}" fill="#1E293B">{xml_escape(rlab)}</text>'

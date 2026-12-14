@@ -65,11 +65,19 @@ Consult `$SKILL_DIR/references/typography_and_layout_rules.json`:
     --out-report /app/output/adaptation_report.json
   ```
 - **Mode B (Adapt Paper/Material Content IR → Frozen Target Template)** (schema in `$SKILL_DIR/examples/minimal_content_ir.json`, `[EXAMPLE ONLY]`):
+  First extract verbatim text, captions, and embedded figures from any input paper PDF/MD/TXT (never guess numbers):
+  ```bash
+  python3 "$SKILL_DIR/scripts/extract_paper_materials.py" \
+    --input /input/<paper.pdf> \
+    --extract-images-dir /app/work/paper_figures \
+    --out /app/work/paper_index.json
+  ```
+  Then compile `/app/work/content_ir.json` onto the frozen template:
   ```bash
   python3 "$SKILL_DIR/scripts/adapt_deck_to_template.py" \
     --template /input/<target_template.pptx> \
     --content-ir /app/work/content_ir.json \
-    --asset-dir /input \
+    --asset-dir /app/work/paper_figures \
     --font-name "<recommended_cjk_or_latin_font>" \
     --footer "<conference_or_lab_footer>" \
     --out-pptx /app/output/adapted_presentation.pptx \
@@ -82,10 +90,12 @@ Independently audit EVERY slide (1..N) against the frozen target template and ex
 python3 "$SKILL_DIR/scripts/audit_template_fidelity.py" \
   --pptx /app/output/adapted_presentation.pptx \
   --template /input/<target_template.pptx> \
+  --source-pptx /input/<source_deck.pptx> \
   --out-pdf /app/output/adapted_presentation.pdf \
   --out-png-dir /app/output/slide_previews \
   --out-audit /app/output/template_fidelity_audit.json
 ```
+*(Omit `--source-pptx` only in Mode B when adapting from a paper rather than an existing `.pptx` deck.)*
 Verify ALL hard checks pass (`ok == true`):
 1. `template_master_inherited == true` (SHA-256 of `slideMaster` & `theme` preserved)
 2. `batch_consistency.title_jitter_mm` ≤ 2.0 mm across ALL content slides

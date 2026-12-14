@@ -98,6 +98,7 @@ def audit_ga_svg(svg_path: Path) -> dict[str, Any]:
     total_words = 0
     texts_missing_font_family = 0
 
+    root_ff = root.attrib.get("font-family", "").strip()
     for el in root.iter():
         if local_name(el) == "text":
             t = "".join(el.itertext()).strip()
@@ -106,7 +107,7 @@ def audit_ga_svg(svg_path: Path) -> dict[str, Any]:
                 total_words += len(re.findall(r"[\u4e00-\u9fff]|[A-Za-z0-9_%\.\-\+]+", t))
                 if has_cjk(t):
                     cjk_present = True
-                if not el.attrib.get("font-family", "").strip():
+                if not (el.attrib.get("font-family", "").strip() or root_ff):
                     texts_missing_font_family += 1
             fs_raw = el.attrib.get("font-size", "")
             m_fs = re.match(r"^([0-9]+(?:\.[0-9]+)?)", fs_raw.strip())
@@ -219,6 +220,15 @@ def audit_ga_svg(svg_path: Path) -> dict[str, Any]:
             "missing_entities": missing_leg_ent,
             "missing_groups": missing_leg_grp,
         })
+    leg_overflows = []
+    for el in root.iter():
+        if el.attrib.get("data-legend-x") and el.attrib.get("data-legend-w"):
+            lx_i = float(el.attrib["data-legend-x"])
+            lw_i = float(el.attrib["data-legend-w"])
+            if lx_i + lw_i > vx + vw - 20.0:
+                leg_overflows.append(el.attrib.get("data-legend-entity") or el.attrib.get("data-legend-group") or "item")
+    if leg_overflows:
+        errors.append({"code": "LEGEND_OVERFLOW", "items": leg_overflows})
 
     if traceable_total > 0 and traceable_covered < traceable_total:
         warnings.append({"code": "INCOMPLETE_TRACEABILITY", "traced": traceable_covered, "total": traceable_total})
