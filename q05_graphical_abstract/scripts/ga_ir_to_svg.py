@@ -777,8 +777,11 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
         rem_h = max(90.0, content_bottom - cur_y)
         if has_bc:
             series = bc["series"]
-            natural_h = min(rem_h - kpi_h_needed - 8.0, 58.0 + len(series) * 42.0)
-            chart_h = max(106.0, natural_h)
+            extra_tbl_h = (24.0 + (len(ctbl["rows"]) + 1) * 20.0 + 10.0) if has_ctbl else 0.0
+            extra_lc_h = 128.0 if has_lc else 0.0
+            avail_bc_h = rem_h - kpi_h_needed - extra_tbl_h - extra_lc_h - 8.0
+            natural_h = min(avail_bc_h, 54.0 + len(series) * 38.0)
+            chart_h = max(86.0, natural_h)
             cx0 = inner_x
             cy0 = cur_y
             cw = inner_w
@@ -951,7 +954,7 @@ def compile_ga(raw_ir: dict[str, Any], cfg: dict[str, Any], font_family: str) ->
             rows_t = [[str(c) for c in r] for r in ctbl["rows"]]
             ncols_t = max(1, len(headers_t))
             nrows_t = len(rows_t) + 1
-            row_h_t = 22.0
+            row_h_t = 20.0 if (has_bc or has_lc) else 22.0
             tbl_h_c = 24.0 + nrows_t * row_h_t
             tx0, ty0, tw_c = inner_x, cur_y, inner_w
             tsrc = ";".join(normalize_refs(ctbl.get("source_ref") or ctbl.get("source_refs")))
