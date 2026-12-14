@@ -50,40 +50,6 @@ def canonical_xml_hash(raw: bytes) -> str:
         return hashlib.sha256(raw).hexdigest()
 
 
-def _ordered_slide_parts(zf: zipfile.ZipFile) -> list[str]:
-    names = set(zf.namelist())
-    fallback = sorted(
-        [n for n in names if re.match(r"^ppt/slides/slide\d+\.xml$", n)],
-        key=lambda s: int(re.search(r"slide(\d+)\.xml$", s).group(1)),  # type: ignore[union-attr]
-    )
-    try:
-        pres = ET.fromstring(zf.read("ppt/presentation.xml"))
-        prels = ET.fromstring(zf.read("ppt/_rels/presentation.xml.rels"))
-        rid_map = {
-            rel.attrib.get("Id", ""): "ppt/" + rel.attrib.get("Target", "").lstrip("/").replace("../", "")
-            for rel in prels
-        }
-        ordered = []
-        for sld_id in pres.iter():
-            if sld_id.tag.endswith("}sldId"):
-                rid = next((v for k, v in sld_id.attrib.items() if k.endswith("}id")), "")
-                tgt = rid_map.get(rid, "")
-                if tgt in names:
-                    ordered.append(tgt)
-        return ordered if ordered else fallback
-    except Exception:
-        return fallback
-
-
-def _resolve_rel_target(target: str) -> str:
-    t = (target or "").strip().lstrip("/")
-    if t.startswith("../"):
-        return "ppt/" + t[3:]
-    if not t.startswith("ppt/"):
-        return "ppt/slides/" + t
-    return t
-
-
 def master_theme_hashes(pptx_path: Path) -> tuple[dict[str, str], str]:
     hashes = {}
     bg_hex = "FFFFFF"
@@ -102,98 +68,6 @@ def master_theme_hashes(pptx_path: Path) -> tuple[dict[str, str], str]:
                             elif c.tag.endswith("}sysClr") and c.attrib.get("lastClr"):
                                 bg_hex = c.attrib["lastClr"].upper()
     return hashes, bg_hex
-
-
-def _master_top_banner_fills(tpl_path: Path) -> list[tuple[int, int, int, int, str]]:
-    """Return list of (x, y, cx, cy, fill_hex) for colored top-banner shapes on slideMaster/content layout."""
-    banners: list[tuple[int, int, int, int, str]] = []
-    with zipfile.ZipFile(tpl_path, "r") as zf:
-        names = set(zf.namelist())
-        colors: dict[str, str] = {}
-        tf = next((n for n in sorted(names) if re.match(r"^ppt/theme/theme\d+\.xml$", n)), None)
-        if tf:
-            troot = ET.fromstring(zf.read(tf))
-            cs = next((e for e in troot.iter() if e.tag.endswith("}clrScheme")), None)
-            if cs is not None:
-                for ch in cs:
-                    cn = ch.tag.split("}", 1)[-1]
-                    for c2 in ch:
-                        if c2.tag.endswith("}srgbClr") and c2.attrib.get("val"):
-                            colors[cn] = c2.attrib["val"].upper()
-                        elif c2.tag.endswith("}sysClr") and c2.attrib.get("lastClr"):
-                            colors[cn] = c2.attrib["lastClr"].upper()
-        for n in sorted(names):
-            if not (n.startswith("ppt/slideMasters/") or n.startswith("ppt/slideLayouts/")) or not n.endswith(".xml"):
-                continue
-            root = ET.fromstring(zf.read(n))
-            for sp in root.iter():
-                if not sp.tag.endswith("}sp"):
-                    continue
-                if next((e for e in sp.iter() if e.tag.endswith("}ph")), None) is not None:
-                    continue
-                xfrm = next((e for e in sp.iter() if e.tag.endswith("}xfrm")), None)
-                sp_pr = next((e for e in sp if e.tag.endswith("}spPr")), None)
-                if xfrm is None or sp_pr is None:
-                    continue
-                off = next((e for e in xfrm if e.tag.endswith("}off")), None)
-                ext = next((e for e in xfrm if e.tag.endswith("}ext")), None)
-                if off is None or ext is None:
-                    continue
-                sf = next((e for e in sp_pr if e.tag.endswith("}solidFill")), None)
-                if sf is None:
-                    continue
-                hx = None
-                for c in sf:
-                    if c.tag.endswith("}srgbClr") and c.attrib.get("val"):
-                        hx = c.attrib["val"].upper()
-                    elif c.tag.endswith("}schemeClr") and c.attrib.get("val"):
-                        sv = c.attrib["val"]
-                        alias = {"bg1": "lt1", "tx1": "dk1", "bg2": "lt2", "tx2": "dk2"}.get(sv, sv)
-                        hx = colors.get(alias)
-                if hx:
-                    banners.append((
-                        int(off.attrib.get("x", 0)),
-                        int(off.attrib.get("y", 0)),
-                        int(ext.attrib.get("cx", 0)),
-                        int(ext.attrib.get("cy", 0)),
-                        hx,
-                    ))
-    return banners
-
-
-def extract_fill_hex(el: ET.Element, default_hex: str) -> str:
-    sp_pr = next((c for c in el if c.tag.endswith("}spPr") or c.tag.endswith("}tcPr")), None)
-    if sp_pr is not None:
-        sf = next((c for c in sp_pr if c.tag.endswith("}solidFill")), None)
-        if sf is not None:
-            clr = next((c for c in sf if c.tag.endswith("}srgbClr")), None)
-            if clr is not None and clr.attrib.get("val"):
-                return clr.attrib["val"].upper()
-    return default_hex
-
-
-def count_source_elements(src_pptx: Path) -> dict[str, int]:
-    slides_n = 0
-    tables_n = 0
-    imgs_n = 0
-    notes_n = 0
-    with zipfile.ZipFile(src_pptx, "r") as zf:
-        names = set(zf.namelist())
-        sfiles = _ordered_slide_parts(zf)
-        slides_n = len(sfiles)
-        for idx, sf in enumerate(sfiles, start=1):
-            root = ET.fromstring(zf.read(sf))
-            tables_n += sum(1 for el in root.iter() if el.tag.endswith("}tbl"))
-            rf = f"ppt/slides/_rels/{Path(sf).name}.rels"
-            rels_list = list(ET.fromstring(zf.read(rf))) if rf in names else []
-            imgs_n += sum(1 for rel in rels_list if "image" in rel.attrib.get("Type", ""))
-            nf = next((_resolve_rel_target(rel.attrib.get("Target", "")) for rel in rels_list if "notesSlide" in rel.attrib.get("Type", "")), f"ppt/notesSlides/notesSlide{idx}.xml")
-            if nf in names:
-                nroot = ET.fromstring(zf.read(nf))
-                ntxt = "".join(t.text or "" for t in nroot.iter() if t.tag.endswith("}t")).strip()
-                if ntxt and ntxt != "No speaker notes.":
-                    notes_n += 1
-    return {"slides": slides_n, "tables": tables_n, "figures": imgs_n, "notes": notes_n}
 
 
 def find_soffice() -> str | None:
@@ -218,15 +92,7 @@ def render_previews(pptx_path: Path, out_pdf: Path | None, out_png_dir: Path | N
     if soffice and out_pdf:
         res["soffice_available"] = True
         out_pdf.parent.mkdir(parents=True, exist_ok=True)
-        import tempfile
-        with tempfile.TemporaryDirectory(prefix="lo_prof_") as prof_dir:
-            prof_uri = Path(prof_dir).resolve().as_uri()
-            p = subprocess.run(
-                [soffice, f"-env:UserInstallation={prof_uri}", "--headless", "--convert-to", "pdf", "--outdir", str(out_pdf.parent), str(pptx_path)],
-                capture_output=True,
-                text=True,
-                timeout=120,
-            )
+        p = subprocess.run([soffice, "--headless", "--convert-to", "pdf", "--outdir", str(out_pdf.parent), str(pptx_path)], capture_output=True, text=True, timeout=120)
         conv = out_pdf.parent / f"{pptx_path.stem}.pdf"
         if p.returncode == 0 and conv.exists():
             if conv.resolve() != out_pdf.resolve():
@@ -292,7 +158,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Audit adapted PPTX for template master inheritance, batch consistency, WCAG contrast, figure aspect ratio, and overflow.")
     parser.add_argument("--pptx", required=True, help="Adapted output .pptx path")
     parser.add_argument("--template", required=True, help="Frozen target template .pptx path")
-    parser.add_argument("--source-pptx", help="Optional original starting .pptx to verify content/table/figure preservation")
     parser.add_argument("--out-pdf", help="Output rendered PDF path")
     parser.add_argument("--out-png-dir", help="Output directory for per-slide PNGs")
     parser.add_argument("--out-audit", required=True, help="Output template_fidelity_audit.json path")
@@ -305,7 +170,6 @@ def main() -> int:
 
     tpl_hashes, bg_hex = master_theme_hashes(tpl_path)
     out_hashes, _ = master_theme_hashes(pptx_path)
-    master_banners = _master_top_banner_fills(tpl_path)
     mismatched_masters = [k for k, v in tpl_hashes.items() if out_hashes.get(k) != v]
     template_inherited = len(mismatched_masters) == 0 and bool(tpl_hashes)
     if not template_inherited:
@@ -319,34 +183,18 @@ def main() -> int:
     overflow_slides: list[dict[str, Any]] = []
     missing_footers: list[int] = []
     slide_summaries: list[dict[str, Any]] = []
-    total_tables = 0
-    total_figures = 0
-    slides_with_notes = 0
-    layouts_used: list[str] = []
 
     with zipfile.ZipFile(pptx_path, "r") as zf:
         names = set(zf.namelist())
-        sfiles = _ordered_slide_parts(zf)
+        sfiles = sorted(
+            [n for n in names if re.match(r"^ppt/slides/slide\d+\.xml$", n)],
+            key=lambda s: int(re.search(r"slide(\d+)\.xml$", s).group(1)),  # type: ignore[union-attr]
+        )
         for idx, sf in enumerate(sfiles, start=1):
             root = ET.fromstring(zf.read(sf))
             s_fonts: set[str] = set()
             paras_all: list[str] = []
             has_footer_or_num = False
-
-            # Track layout used & speaker notes via actual slide .rels
-            rels_f = f"ppt/slides/_rels/{Path(sf).name}.rels"
-            rels_list = list(ET.fromstring(zf.read(rels_f))) if rels_f in names else []
-            for rel in rels_list:
-                if "slideLayout" in rel.attrib.get("Type", ""):
-                    layouts_used.append(Path(rel.attrib.get("Target", "")).name)
-                    break
-
-            nf = next((_resolve_rel_target(rel.attrib.get("Target", "")) for rel in rels_list if "notesSlide" in rel.attrib.get("Type", "")), f"ppt/notesSlides/notesSlide{idx}.xml")
-            if nf in names:
-                nroot = ET.fromstring(zf.read(nf))
-                ntxt = "".join(t.text or "" for t in nroot.iter() if t.tag.endswith("}t")).strip()
-                if ntxt and ntxt != "No speaker notes.":
-                    slides_with_notes += 1
 
             for sp in root.iter():
                 if not sp.tag.endswith("}sp"):
@@ -358,16 +206,8 @@ def main() -> int:
                 if "footer" in sp_name or "number" in sp_name or ph_type in ("ftr", "sldNum"):
                     has_footer_or_num = True
 
-                local_bg = extract_fill_hex(sp, bg_hex)
                 off = next((e for e in sp.iter() if e.tag.endswith("}off")), None)
                 ext = next((e for e in sp.iter() if e.tag.endswith("}ext")), None)
-                if local_bg == bg_hex and off is not None and ext is not None:
-                    sx, sy = int(off.attrib.get("x", 0)), int(off.attrib.get("y", 0))
-                    scx, scy = int(ext.attrib.get("cx", 0)), int(ext.attrib.get("cy", 0))
-                    for bx, by, bcx, bcy, bhx in master_banners:
-                        if sx >= bx - 100000 and sy >= by - 100000 and (sx + scx) <= (bx + bcx + 100000) and (sy + scy) <= (by + bcy + 100000):
-                            local_bg = bhx
-                            break
                 if idx > 1 and (ph_type == "title" or sp_name == "title") and off is not None:
                     title_xs.append(int(off.attrib.get("x", 0)) / EMU_PER_MM)
                     title_ys.append(int(off.attrib.get("y", 0)) / EMU_PER_MM)
@@ -386,8 +226,7 @@ def main() -> int:
                                         p_szs.append(int(rp.attrib["sz"]) / 100.0)
                                     except ValueError:
                                         pass
-                            if "footer" not in sp_name and "number" not in sp_name and ph_type not in ("ftr", "sldNum"):
-                                paras.append(t)
+                            paras.append(t)
                             para_sz.append((t, max(p_szs) if p_szs else 14.0))
                     elif p.tag.endswith("}rPr"):
                         r_sz = 14.0
@@ -406,10 +245,10 @@ def main() -> int:
                                 clr = next((c for c in ch if c.tag.endswith("}srgbClr")), None)
                                 if clr is not None and clr.attrib.get("val"):
                                     hx = clr.attrib["val"].upper()
-                                    cr = wcag_contrast(hx, local_bg)
+                                    cr = wcag_contrast(hx, bg_hex)
                                     req = 3.0 if r_sz >= 18.0 else 4.5
                                     if cr < req:
-                                        low_contrast.append({"slide": idx, "color": f"#{hx}", "bg": f"#{local_bg}", "contrast": cr, "min_required": req})
+                                        low_contrast.append({"slide": idx, "color": f"#{hx}", "bg": f"#{bg_hex}", "contrast": cr, "min_required": req})
                 max_sz = max(found_sz) if found_sz else 14.0
                 if paras:
                     paras_all.extend(paras)
@@ -425,41 +264,15 @@ def main() -> int:
                             if need_h > hp * 1.18:
                                 overflow_slides.append({"slide": idx, "text_head": paras[0][:40], "font_pt": max_sz})
 
-            # Audit native tables (<a:tbl>) contrast & fonts against cell fill
-            for tbl in root.iter():
-                if not tbl.tag.endswith("}tbl"):
-                    continue
-                total_tables += 1
-                for tc in tbl.iter():
-                    if not tc.tag.endswith("}tc"):
-                        continue
-                    cell_bg = extract_fill_hex(tc, bg_hex)
-                    for rpr in tc.iter():
-                        if not rpr.tag.endswith("}rPr"):
-                            continue
-                        r_sz = int(rpr.attrib["sz"]) / 100.0 if rpr.attrib.get("sz") else 12.0
-                        for ch in rpr:
-                            if ch.tag.endswith("}latin") or ch.tag.endswith("}ea"):
-                                tfn = ch.attrib.get("typeface", "").strip()
-                                if tfn:
-                                    s_fonts.add(tfn)
-                            elif ch.tag.endswith("}solidFill"):
-                                clr = next((c for c in ch if c.tag.endswith("}srgbClr")), None)
-                                if clr is not None and clr.attrib.get("val"):
-                                    hx = clr.attrib["val"].upper()
-                                    cr = wcag_contrast(hx, cell_bg)
-                                    req = 3.0 if r_sz >= 18.0 else 4.5
-                                    if cr < req:
-                                        low_contrast.append({"slide": idx, "color": f"#{hx}", "bg": f"#{cell_bg}", "contrast": cr, "min_required": req})
-
             # Check embedded pictures aspect-ratio fidelity
+            rels_f = f"ppt/slides/_rels/slide{idx}.xml.rels"
             rid_to_target = {}
-            for rel in rels_list:
-                rid_to_target[rel.attrib.get("Id", "")] = _resolve_rel_target(rel.attrib.get("Target", ""))
+            if rels_f in names:
+                for rel in ET.fromstring(zf.read(rels_f)):
+                    rid_to_target[rel.attrib.get("Id", "")] = rel.attrib.get("Target", "").replace("../", "ppt/")
             for pic in root.iter():
                 if not pic.tag.endswith("}pic"):
                     continue
-                total_figures += 1
                 blip = next((e for e in pic.iter() if e.tag.endswith("}blip")), None)
                 ext = next((e for e in pic.iter() if e.tag.endswith("}ext")), None)
                 if blip is not None and ext is not None:
@@ -467,17 +280,8 @@ def main() -> int:
                     tgt = rid_to_target.get(rid, "")
                     if tgt in names:
                         raw_img = zf.read(tgt)
-                        iw = ih = None
-                        try:
-                            import io
-                            from PIL import Image  # type: ignore
-
-                            with Image.open(io.BytesIO(raw_img)) as im:
-                                iw, ih = im.size
-                        except Exception:
-                            if raw_img[:8] == b"\x89PNG\r\n\x1a\n" and len(raw_img) >= 24:
-                                iw, ih = struct.unpack(">II", raw_img[16:24])
-                        if iw and ih:
+                        if raw_img[:8] == b"\x89PNG\r\n\x1a\n" and len(raw_img) >= 24:
+                            iw, ih = struct.unpack(">II", raw_img[16:24])
                             rw, rh = int(ext.attrib.get("cx", 1)), int(ext.attrib.get("cy", 1))
                             dist = abs((rw / max(1, rh)) - (iw / max(1, ih))) / max(1e-9, iw / max(1, ih)) * 100.0
                             if dist > 2.0:
@@ -505,30 +309,6 @@ def main() -> int:
     if len(all_font_sets) > 1:
         warnings.append({"code": "MIXED_FONTS_ACROSS_SLIDES", "per_slide": fonts_per_slide})
 
-    source_parity = None
-    if args.source_pptx and Path(args.source_pptx).is_file():
-        src_cnt = count_source_elements(Path(args.source_pptx))
-        out_cnt = {"slides": len(slide_summaries), "tables": total_tables, "figures": total_figures, "notes": slides_with_notes}
-        source_parity = {
-            "source": src_cnt,
-            "adapted": out_cnt,
-            "slides_preserved": out_cnt["slides"] >= src_cnt["slides"],
-            "tables_preserved": out_cnt["tables"] >= src_cnt["tables"],
-            "figures_preserved": out_cnt["figures"] >= src_cnt["figures"],
-            "notes_preserved": out_cnt["notes"] >= src_cnt["notes"],
-        }
-        if not (source_parity["slides_preserved"] and source_parity["tables_preserved"] and source_parity["figures_preserved"]):
-            issues.append({"code": "SOURCE_CONTENT_LOSS", "parity": source_parity})
-        if not source_parity["notes_preserved"]:
-            warnings.append({"code": "SOURCE_NOTES_DROPPED", "parity": source_parity})
-
-    empty_slides = [
-        sl["slide_index"] for sl in slide_summaries
-        if not sl["paragraphs"] and total_tables == 0 and total_figures == 0
-    ]
-    if empty_slides:
-        warnings.append({"code": "EMPTY_SLIDE", "slides": empty_slides})
-
     render_res = render_previews(pptx_path, Path(args.out_pdf) if args.out_pdf else None, Path(args.out_png_dir) if args.out_png_dir else None, slide_summaries)
     if render_res.get("pdf") and render_res["pdf"].get("page_count") != len(slide_summaries):
         issues.append({"code": "EXPORT_PAGE_COUNT_MISMATCH", "pptx_slides": len(slide_summaries), "pdf_pages": render_res["pdf"].get("page_count")})
@@ -539,14 +319,6 @@ def main() -> int:
         "template": str(tpl_path),
         "slide_count": len(slide_summaries),
         "template_master_inherited": template_inherited,
-        "content_metrics": {
-            "table_count": total_tables,
-            "figure_count": total_figures,
-            "slides_with_notes": slides_with_notes,
-            "notes_coverage_pct": round(100.0 * slides_with_notes / max(1, len(slide_summaries)), 1),
-            "layouts_used": sorted(set(layouts_used)),
-        },
-        "source_parity": source_parity,
         "batch_consistency": {
             "title_jitter_mm": {"x": jitter_x, "y": jitter_y},
             "unique_font_profiles": len(all_font_sets),

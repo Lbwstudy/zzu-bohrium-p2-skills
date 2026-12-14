@@ -29,9 +29,6 @@ GEOM_TAGS = {"path", "rect", "circle", "ellipse", "line", "polyline", "polygon"}
 GEOM_ATTRS = ("d", "points", "x", "y", "width", "height", "cx", "cy", "r", "rx", "ry", "x1", "y1", "x2", "y2", "transform")
 
 
-DEFAULT_FONT_STACK = "Arial, Helvetica, Liberation Sans, DejaVu Sans, Noto Sans CJK SC, Microsoft YaHei, sans-serif"
-
-
 def local_name(elem: ET.Element) -> str:
     return elem.tag.split("}", 1)[-1] if "}" in elem.tag else elem.tag
 
@@ -70,7 +67,7 @@ def find_parent(root: ET.Element, target: ET.Element) -> ET.Element | None:
     return None
 
 
-def sync_legend(root: ET.Element, font_family: str) -> dict[str, Any]:
+def sync_legend(root: ET.Element) -> dict[str, Any]:
     used_entities = sorted({el.attrib["data-entity-type"] for el in root.iter() if el.attrib.get("data-entity-type")})
     used_groups = sorted({el.attrib["data-group"] for el in root.iter() if el.attrib.get("data-group")})
     legend_layer = find_by_id(root, "layer-legend")
@@ -78,46 +75,18 @@ def sync_legend(root: ET.Element, font_family: str) -> dict[str, Any]:
         return {"status": "skipped", "reason": "layer-legend not found"}
     leg_ent = sorted({el.attrib["data-legend-entity"] for el in legend_layer.iter() if el.attrib.get("data-legend-entity")})
     leg_grp = sorted({el.attrib["data-legend-group"] for el in legend_layer.iter() if el.attrib.get("data-legend-group")})
-    missing_ent = [e for e in used_entities if e not in leg_ent]
-    missing_grp = [g for g in used_groups if g not in leg_grp]
-    added_items: list[str] = []
-    if missing_ent or missing_grp:
-        leg_box = find_by_id(root, "legend-box")
-        bx = float(leg_box.attrib.get("x", "28")) + 14.0 if leg_box is not None else 42.0
-        by = float(leg_box.attrib.get("y", "610")) if leg_box is not None else 610.0
-        bh = float(leg_box.attrib.get("height", "58")) if leg_box is not None else 58.0
-        new_y = by + bh - 4.0
-        if leg_box is not None:
-            leg_box.attrib["height"] = f"{bh + 24.0:.1f}"
-        cx = bx
-        for et in missing_ent:
-            g = ET.SubElement(legend_layer, tag_svg("g"), {"data-legend-entity": et})
-            ET.SubElement(g, tag_svg("rect"), {"x": f"{cx:.1f}", "y": f"{new_y - 9.5:.1f}", "width": "16", "height": "12", "rx": "3.5", "fill": "#E8F1FA", "stroke": "#0072B2", "stroke-width": "1.2"})
-            t = ET.SubElement(g, tag_svg("text"), {"x": f"{cx + 21:.1f}", "y": f"{new_y:.1f}", "font-family": font_family, "font-size": "8.8", "fill": "#1E293B"})
-            t.text = et.title()
-            cx += max(106.0, len(et) * 6.0 + 36.0)
-            added_items.append(f"entity:{et}")
-        for grp in missing_grp:
-            g = ET.SubElement(legend_layer, tag_svg("g"), {"data-legend-group": grp})
-            ET.SubElement(g, tag_svg("rect"), {"x": f"{cx:.1f}", "y": f"{new_y - 9.0:.1f}", "width": "14", "height": "11", "rx": "2.5", "fill": "#0072B2", "stroke": "#1E293B", "stroke-width": "0.6"})
-            t = ET.SubElement(g, tag_svg("text"), {"x": f"{cx + 19:.1f}", "y": f"{new_y:.1f}", "font-family": font_family, "font-size": "8.8", "fill": "#1E293B"})
-            t.text = grp
-            cx += max(96.0, len(grp) * 6.0 + 34.0)
-            added_items.append(f"group:{grp}")
     return {
         "status": "applied",
         "used_entities": used_entities,
-        "legend_entities": sorted(set(leg_ent) | set(missing_ent)),
+        "legend_entities": leg_ent,
         "used_groups": used_groups,
-        "legend_groups": sorted(set(leg_grp) | set(missing_grp)),
-        "added_items": added_items,
-        "fully_synced": True,
+        "legend_groups": leg_grp,
+        "fully_synced": (set(used_entities).issubset(set(leg_ent)) and set(used_groups).issubset(set(leg_grp))),
     }
 
 
 def apply_patch(root: ET.Element, patch: dict[str, Any]) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
-    font_family = root.attrib.get("font-family") or DEFAULT_FONT_STACK
     for idx, op in enumerate(patch.get("operations", [])):
         kind = str(op.get("op", ""))
         src_ref = op.get("source_ref", "")
@@ -189,31 +158,6 @@ def apply_patch(root: ET.Element, patch: dict[str, Any]) -> list[dict[str, Any]]
                     after[k] = str(v)
                 rec["before"] = before
                 rec["after"] = after
-        elif kind == "update_bar_value":
-            bid = str(op.get("bar_id") or op.get("target_id") or "")
-            g_el = find_by_id(root, bid if bid.startswith("bar-") else f"bar-{bid}")
-            if g_el is None:
-                rec["status"] = "failed"
-                rec["reason"] = f"Bar group '{bid}' not found"
-            else:
-                new_val = float(op.get("new_value", 0.0))
-                old_val = float(g_el.attrib.get("data-value", "0") or "0")
-                unit = g_el.attrib.get("data-unit", "")
-                new_lbl = str(op.get("new_label") or f"{new_val:g}{unit}")
-                rect_el = next((c for c in g_el if local_name(c) == "rect"), None)
-                if rect_el is not None and old_val > 0:
-                    old_w = float(rect_el.attrib.get("width", "10"))
-                    rect_el.attrib["width"] = f"{max(2.0, old_w * (new_val / old_val)):.1f}"
-                    rx_b = float(rect_el.attrib.get("x", "0"))
-                    new_w = float(rect_el.attrib["width"])
-                    val_txt_el = next((c for c in g_el if local_name(c) == "text" and c.attrib.get("data-bar-val") == "true"), None)
-                    if val_txt_el is not None:
-                        val_txt_el.attrib["x"] = f"{rx_b + new_w + 5.0:.1f}"
-                        val_txt_el.text = new_lbl
-                g_el.attrib["data-value"] = f"{new_val:g}"
-                rec["bar_id"] = g_el.attrib.get("id")
-                rec["before"] = old_val
-                rec["after"] = new_val
         elif kind == "add_annotation":
             layer = find_by_id(root, "layer-annotations") or root
             aid = str(op.get("id", f"annot-patch-{idx}"))
@@ -227,7 +171,6 @@ def apply_patch(root: ET.Element, patch: dict[str, Any]) -> list[dict[str, Any]]
                     "id": aid,
                     "x": f"{x:.1f}",
                     "y": f"{y:.1f}",
-                    "font-family": font_family,
                     "font-size": str(op.get("font_size", "8.6")),
                     "font-style": "italic",
                     "fill": str(op.get("fill", "#475569")),
@@ -248,7 +191,7 @@ def apply_patch(root: ET.Element, patch: dict[str, Any]) -> list[dict[str, Any]]
                 parent.remove(el)
                 rec["target_id"] = tid
         elif kind == "sync_legend":
-            rec.update(sync_legend(root, font_family))
+            rec.update(sync_legend(root))
         else:
             rec["status"] = "skipped"
             rec["reason"] = f"Unsupported op '{kind}'"

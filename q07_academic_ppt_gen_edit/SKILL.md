@@ -50,17 +50,10 @@ python3 "$SKILL_DIR/scripts/deck_snapshot_diff.py" snapshot \
   --store-dir /app/work/versions \
   --out /app/work/versions/v1_snapshot.json
 ```
-Read `$SKILL_DIR/references/gen_edit_protocol.md` and list all immutable scientific terms, symbols, units, sample sizes, and metrics from the source material for Phase 4 `--glossary` auditing. When generating from a paper PDF/MD/TXT, extract verbatim text, headings, captions, and figures first with `extract_paper_materials.py`:
-```bash
-python3 "$SKILL_DIR/scripts/extract_paper_materials.py" \
-  --input /input/<paper.pdf> \
-  --extract-images-dir /app/work/paper_figures \
-  --out /app/work/paper_index.json
-```
-Distinguish figures that MUST remain `original_only` (microscopy, raw spectra, gels, photos) vs tabular charts permitted as `redrawn_from_table`.
+Read `$SKILL_DIR/references/gen_edit_protocol.md` and list all immutable scientific terms, symbols, units, sample sizes, and metrics from the source material for Phase 4 `--glossary` auditing. Distinguish figures that MUST remain `original_only` (microscopy, raw spectra, gels, photos) vs tabular charts permitted as `redrawn_from_table`.
 
 ### Phase 2A: Generate Deck on Frozen Template (Generate Mode)
-Author `/app/work/deck_spec.json` (syntax in `$SKILL_DIR/examples/minimal_deck_spec.json`, `[EXAMPLE ONLY]`; supports `takeaway`, `metrics` KPI cards, `bullets`, aspect-locked `figure` + `caption`, native `table` with `headers`/`rows` alongside `figure`, `source_citation`, and `speaker_notes`):
+Author `/app/work/deck_spec.json` (syntax in `$SKILL_DIR/examples/minimal_deck_spec.json`, `[EXAMPLE ONLY]`):
 ```bash
 python3 "$SKILL_DIR/scripts/generate_or_patch_deck.py" \
   --mode generate \
@@ -73,7 +66,7 @@ python3 "$SKILL_DIR/scripts/generate_or_patch_deck.py" \
 ```
 
 ### Phase 2B: Targeted Byte-Preserving Slide Patch (Patch Mode)
-Author `/app/work/edit_ops.json` (`update_title`, `update_bullets`, `replace_text`, `update_notes`, `update_table`, `swap_figure`; syntax in `$SKILL_DIR/examples/minimal_edit_ops.json`):
+Author `/app/work/edit_ops.json` (`update_title`, `update_bullets`, `replace_text`, `update_notes`; syntax in `$SKILL_DIR/examples/minimal_edit_ops.json`):
 ```bash
 python3 "$SKILL_DIR/scripts/generate_or_patch_deck.py" \
   --mode patch \

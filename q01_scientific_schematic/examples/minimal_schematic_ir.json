@@ -30,7 +30,6 @@
   "containers": [
     {
       "id": "zone_cathode",
-      "panel_label": "a",
       "label": "Cathode Chamber (pH 7.2, -0.85 V vs RHE)",
       "parent_id": null,
       "style": "solid",
@@ -53,7 +52,6 @@
     },
     {
       "id": "zone_separation",
-      "panel_label": "b",
       "label": "Downstream Membrane Separation Unit",
       "parent_id": null,
       "style": "solid",

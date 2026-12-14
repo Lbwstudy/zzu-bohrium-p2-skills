@@ -112,12 +112,12 @@
     ]
   },
   "entity_styles": {
-    "molecule": {"label_en": "Molecule / Compound", "label_zh": "分子 / 化合物", "shape": "hexagon", "fill": "#FDECE6", "stroke": "#C84B31"},
-    "cell": {"label_en": "Cell / Tissue", "label_zh": "细胞 / 组织", "shape": "ellipse", "fill": "#E6F4F1", "stroke": "#007F66"},
-    "material": {"label_en": "Material / Catalyst", "label_zh": "材料 / 催化剂", "shape": "diamond_box", "fill": "#E8F1FA", "stroke": "#0072B2"},
-    "device": {"label_en": "Device / Assay", "label_zh": "器件 / 检测体系", "shape": "rect", "fill": "#F1F5F9", "stroke": "#334155"},
-    "sample": {"label_en": "Cohort / Sample", "label_zh": "样本 / 队列", "shape": "rounded", "fill": "#FFF4E0", "stroke": "#B7791F"},
-    "model": {"label_en": "Computational Model", "label_zh": "计算 / 机制模型", "shape": "rounded", "fill": "#EFEAF9", "stroke": "#6A3D9A"},
-    "outcome": {"label_en": "Outcome / Target", "label_zh": "结果 / 靶点", "shape": "pill", "fill": "#FEF9E7", "stroke": "#B7791F"}
+    "molecule": {"label_en": "Molecule / Compound", "shape": "hexagon", "fill": "#FDECE6", "stroke": "#C84B31"},
+    "cell": {"label_en": "Cell / Tissue", "shape": "ellipse", "fill": "#E6F4F1", "stroke": "#007F66"},
+    "material": {"label_en": "Material / Catalyst", "shape": "diamond_box", "fill": "#E8F1FA", "stroke": "#0072B2"},
+    "device": {"label_en": "Device / Assay", "shape": "rect", "fill": "#F1F5F9", "stroke": "#334155"},
+    "sample": {"label_en": "Cohort / Sample", "shape": "rounded", "fill": "#FFF4E0", "stroke": "#B7791F"},
+    "model": {"label_en": "Computational Model", "shape": "rounded", "fill": "#EFEAF9", "stroke": "#6A3D9A"},
+    "outcome": {"label_en": "Outcome / Target", "shape": "pill", "fill": "#FEF9E7", "stroke": "#B7791F"}
   }
 }

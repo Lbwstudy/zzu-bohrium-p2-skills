@@ -39,40 +39,6 @@ def extract_texts_from_xml(xml_bytes: bytes) -> list[str]:
     return paras
 
 
-def _ordered_slide_parts(zf: zipfile.ZipFile) -> list[str]:
-    names = set(zf.namelist())
-    fallback = sorted(
-        [n for n in names if re.match(r"^ppt/slides/slide\d+\.xml$", n)],
-        key=lambda s: int(re.search(r"slide(\d+)\.xml$", s).group(1)),  # type: ignore[union-attr]
-    )
-    try:
-        pres = ET.fromstring(zf.read("ppt/presentation.xml"))
-        prels = ET.fromstring(zf.read("ppt/_rels/presentation.xml.rels"))
-        rid_map = {
-            rel.attrib.get("Id", ""): "ppt/" + rel.attrib.get("Target", "").lstrip("/").replace("../", "")
-            for rel in prels
-        }
-        ordered = []
-        for sld_id in pres.iter():
-            if sld_id.tag.endswith("}sldId"):
-                rid = next((v for k, v in sld_id.attrib.items() if k.endswith("}id")), "")
-                tgt = rid_map.get(rid, "")
-                if tgt in names:
-                    ordered.append(tgt)
-        return ordered if ordered else fallback
-    except Exception:
-        return fallback
-
-
-def _resolve_rel_target(target: str) -> str:
-    t = (target or "").strip().lstrip("/")
-    if t.startswith("../"):
-        return "ppt/" + t[3:]
-    if not t.startswith("ppt/"):
-        return "ppt/slides/" + t
-    return t
-
-
 def snapshot_pptx(pptx_path: Path, version_tag: str, store_dir: Path | None = None) -> dict[str, Any]:
     archived_copy = None
     if store_dir:
@@ -89,19 +55,23 @@ def snapshot_pptx(pptx_path: Path, version_tag: str, store_dir: Path | None = No
                 if n.endswith(".xml"):
                     master_hashes[n] = sha256_bytes(zf.read(n))
 
-        slide_files = _ordered_slide_parts(zf)
+        slide_files = sorted(
+            [n for n in names if re.match(r"^ppt/slides/slide\d+\.xml$", n)],
+            key=lambda s: int(re.search(r"slide(\d+)\.xml$", s).group(1)),  # type: ignore[union-attr]
+        )
         for idx, sf in enumerate(slide_files, start=1):
             raw = zf.read(sf)
             paras = extract_texts_from_xml(raw)
-            rels_file = f"ppt/slides/_rels/{Path(sf).name}.rels"
-            rels_list = list(ET.fromstring(zf.read(rels_file))) if rels_file in names else []
-            notes_file = next(
-                (_resolve_rel_target(rel.attrib.get("Target", "")) for rel in rels_list if "notesSlide" in rel.attrib.get("Type", "")),
-                f"ppt/notesSlides/notesSlide{idx}.xml",
-            )
+            notes_file = f"ppt/notesSlides/notesSlide{idx}.xml"
             notes_raw = zf.read(notes_file) if notes_file in names else b""
             notes_paras = extract_texts_from_xml(notes_raw) if notes_raw else []
-            images = [rel.attrib.get("Target", "") for rel in rels_list if "image" in rel.attrib.get("Type", "")]
+            rels_file = f"ppt/slides/_rels/slide{idx}.xml.rels"
+            images = []
+            if rels_file in names:
+                rroot = ET.fromstring(zf.read(rels_file))
+                for rel in rroot:
+                    if "image" in rel.attrib.get("Type", ""):
+                        images.append(rel.attrib.get("Target", ""))
             slides.append({
                 "slide_index": idx,
                 "xml_part": sf,

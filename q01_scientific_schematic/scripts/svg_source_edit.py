@@ -299,57 +299,26 @@ def sync_legend(root: ET.Element, presets_cfg: dict[str, Any]) -> dict[str, Any]
         for rel, ix, iy in rel_placed:
             rst = relation_styles.get(rel, {"stroke": "#1F2937", "stroke_width": 1.6, "marker_end": "arrow-solid"})
             ry = y1 + iy
-            r_col = str(rst.get("stroke", "#1F2937"))
-            ly_mid = ry - 3.5
             lattr = {
                 "data-legend-rel": rel,
                 "x1": f"{ix:.1f}",
-                "y1": f"{ly_mid:.1f}",
+                "y1": f"{ry - 3.5:.1f}",
                 "x2": f"{ix + 28:.1f}",
-                "y2": f"{ly_mid:.1f}",
-                "stroke": r_col,
+                "y2": f"{ry - 3.5:.1f}",
+                "stroke": str(rst.get("stroke", "#1F2937")),
                 "stroke-width": str(rst.get("stroke_width", 1.6)),
             }
             if rst.get("dasharray"):
                 lattr["stroke-dasharray"] = str(rst["dasharray"])
+            if rst.get("marker_end"):
+                lattr["marker-end"] = f"url(#{rst['marker_end']})"
+            if rst.get("marker_start"):
+                lattr["marker-start"] = f"url(#{rst['marker_start']})"
             ET.SubElement(legend_layer, tag("line"), lattr)
-            m_start_id = str(rst.get("marker_start") or "")
-            m_end_id = str(rst.get("marker_end") or "")
-            if m_start_id:
-                ET.SubElement(
-                    legend_layer,
-                    tag("polygon"),
-                    {"points": f"{ix:.1f},{ly_mid:.1f} {ix + 7.5:.1f},{ly_mid - 3.6:.1f} {ix + 5.5:.1f},{ly_mid:.1f} {ix + 7.5:.1f},{ly_mid + 3.6:.1f}", "fill": r_col},
-                )
-            if m_end_id == "tbar-inhibition":
-                ET.SubElement(
-                    legend_layer,
-                    tag("line"),
-                    {"x1": f"{ix + 28:.1f}", "y1": f"{ly_mid - 5.5:.1f}", "x2": f"{ix + 28:.1f}", "y2": f"{ly_mid + 5.5:.1f}", "stroke": r_col, "stroke-width": "2.4", "stroke-linecap": "round"},
-                )
-            elif m_end_id == "diamond-open":
-                ET.SubElement(
-                    legend_layer,
-                    tag("polygon"),
-                    {"points": f"{ix + 28:.1f},{ly_mid:.1f} {ix + 24:.1f},{ly_mid - 3.5:.1f} {ix + 20:.1f},{ly_mid:.1f} {ix + 24:.1f},{ly_mid + 3.5:.1f}", "fill": "#FFFFFF", "stroke": r_col, "stroke-width": "1.3"},
-                )
-            elif m_end_id == "arrow-temporal":
-                ET.SubElement(
-                    legend_layer,
-                    tag("polyline"),
-                    {"points": f"{ix + 21.5:.1f},{ly_mid - 3.8:.1f} {ix + 28:.1f},{ly_mid:.1f} {ix + 21.5:.1f},{ly_mid + 3.8:.1f}", "fill": "none", "stroke": r_col, "stroke-width": "1.8", "stroke-linecap": "round", "stroke-linejoin": "round"},
-                )
-            elif m_end_id:
-                fill_l = "#FFFFFF" if m_end_id == "arrow-uncertain" else r_col
-                ET.SubElement(
-                    legend_layer,
-                    tag("polygon"),
-                    {"points": f"{ix + 28:.1f},{ly_mid:.1f} {ix + 20.5:.1f},{ly_mid - 3.6:.1f} {ix + 22.5:.1f},{ly_mid:.1f} {ix + 20.5:.1f},{ly_mid + 3.6:.1f}", "fill": fill_l, "stroke": r_col, "stroke-width": "1.0"},
-                )
             t = ET.SubElement(
                 legend_layer,
                 tag("text"),
-                {"x": f"{ix + 36:.1f}", "y": f"{ry:.1f}", "font-family": font_family, "font-size": "9.5", "fill": "#1E293B"},
+                {"x": f"{ix + 34:.1f}", "y": f"{ry:.1f}", "font-family": font_family, "font-size": "9.5", "fill": "#1E293B"},
             )
             t.text = str(rst.get("label_en") or rel.title())
 

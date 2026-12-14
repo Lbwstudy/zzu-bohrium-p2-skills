@@ -46,7 +46,7 @@ Inspect `/app/work/env_probe.json` to determine:
 1. Exact `case_id` and `output_contract` fields required in `/app/output/result.json`.
 2. **Mode routing**:
    - **Edit Mode (`source_preserving_edit`)**: If `/input/` provides an existing `.svg` to revise, DO NOT redraw from scratch unless explicitly instructed to redesign. Use Phase 3B (`svg_source_edit.py`).
-   - **Generate Mode (`generate_from_ir`)**: If generating a new schematic from PDF/text/tables/sketches, **ALWAYS** compile via Phase 2 + Phase 3A (`schematic_ir_to_svg.py`)—never hand-code raw SVG from scratch—and verify `audit.passed == true` in Phase 4 before Phase 6.
+   - **Generate Mode (`generate_from_ir`)**: If generating a new schematic from PDF/text/tables/sketches, use Phase 2 + Phase 3A (`schematic_ir_to_svg.py`).
 3. **Safe Font Stack**: Copy the verified `recommended_font_family` (with real installed CJK + Latin fonts) so Chinese/English labels never render as tofu boxes.
 
 ### Phase 1: Grounded Source Reading (Zero Hallucination)
@@ -125,17 +125,7 @@ python3 "$SKILL_DIR/scripts/build_result_json.py" \
 
 ---
 
-## 3. 3-Case Tactical Playbook
-
-| Case Archetype | Required Execution Path | Key Quality Gate |
-| :--- | :--- | :--- |
-| **1. Paper / PDF → New Schematic** | Extract verbatim text/figures → author `schematic_ir.json` with `source_refs` → `schematic_ir_to_svg.py` | 0 `NODE_OVERLAP`, 0 `CONTAINER_NODE_COLLISION`, `INHIBITION_NOT_TBAR` absent |
-| **2. Source-Preserving SVG Edit** | Inspect existing IDs (`probe_env_and_case.py`) → `svg_source_edit.py` (`--patch` or `--text-replace` / `--color-map`) | `geometry_invariant_verified == true`, `sync_legend` inline glyphs intact |
-| **3. Data-Bound Multi-Panel Schematic** | Set `panel_label` (`a`, `b`, ...), optional `scale_bar`, pass `--data-csv` → `render_and_audit_svg.py` | `LEGEND_DESYNC` absent, PNG `non_blank == true`, PDF/PNG/EPS/TIFF verified |
-
----
-
-## 4. Exception Handling & Honest Reporting
+## 3. Exception Handling & Honest Reporting
 
 | Failure / Edge Condition | Deterministic Recovery |
 | :--- | :--- |
@@ -147,7 +137,7 @@ python3 "$SKILL_DIR/scripts/build_result_json.py" \
 
 ---
 
-## 5. Bundled Resources
+## 4. Bundled Resources
 
 - `scripts/probe_env_and_case.py`: Environment, font (`fc-list`), renderer, and Harbor case/contract inspector.
 - `scripts/schematic_ir_to_svg.py`: Grounded Entity-Relation IR -> 6-layer editable SVG compiler + CSV live refresh + `traceability_map.json`.

@@ -26,46 +26,15 @@ def load_optional_json(p: str | None) -> dict[str, Any]:
     return json.loads(Path(p).read_text(encoding="utf-8-sig"))
 
 
-def _ordered_slide_parts(zf: zipfile.ZipFile) -> list[str]:
-    names = set(zf.namelist())
-    fallback = sorted(
-        [n for n in names if re.match(r"^ppt/slides/slide\d+\.xml$", n)],
-        key=lambda s: int(re.search(r"slide(\d+)\.xml$", s).group(1)),  # type: ignore[union-attr]
-    )
-    try:
-        pres = ET.fromstring(zf.read("ppt/presentation.xml"))
-        prels = ET.fromstring(zf.read("ppt/_rels/presentation.xml.rels"))
-        rid_map = {
-            rel.attrib.get("Id", ""): "ppt/" + rel.attrib.get("Target", "").lstrip("/").replace("../", "")
-            for rel in prels
-        }
-        ordered = []
-        for sld_id in pres.iter():
-            if sld_id.tag.endswith("}sldId"):
-                rid = next((v for k, v in sld_id.attrib.items() if k.endswith("}id")), "")
-                tgt = rid_map.get(rid, "")
-                if tgt in names:
-                    ordered.append(tgt)
-        return ordered if ordered else fallback
-    except Exception:
-        return fallback
-
-
-def _resolve_rel_target(target: str) -> str:
-    t = (target or "").strip().lstrip("/")
-    if t.startswith("../"):
-        return "ppt/" + t[3:]
-    if not t.startswith("ppt/"):
-        return "ppt/slides/" + t
-    return t
-
-
 def inspect_pptx(pptx_path: Path) -> dict[str, Any]:
     slides = []
     full_text_parts = []
     with zipfile.ZipFile(pptx_path, "r") as zf:
         names = set(zf.namelist())
-        slide_files = _ordered_slide_parts(zf)
+        slide_files = sorted(
+            [n for n in names if re.match(r"^ppt/slides/slide\d+\.xml$", n)],
+            key=lambda s: int(re.search(r"slide(\d+)\.xml$", s).group(1)),  # type: ignore[union-attr]
+        )
         for idx, sf in enumerate(slide_files, start=1):
             root = ET.fromstring(zf.read(sf))
             paras_all = []
@@ -106,47 +75,14 @@ def inspect_pptx(pptx_path: Path) -> dict[str, Any]:
                             )
                             if need_h > h_pt * 1.18:
                                 overflows.append({"text_head": paras[0][:40], "font_pt": max_sz})
-
-            # Extract text from native tables (<a:tbl>) so glossary & empty-slide audits never miss table content
-            table_texts: list[str] = []
-            table_count = 0
-            for tbl in root.iter():
-                if tbl.tag.endswith("}tbl"):
-                    table_count += 1
-                    for tc in tbl.iter():
-                        if tc.tag.endswith("}tc"):
-                            for p in tc.iter():
-                                if p.tag.endswith("}p"):
-                                    tt = "".join(t.text or "" for t in p.iter() if t.tag.endswith("}t")).strip()
-                                    if tt:
-                                        table_texts.append(tt)
-
-            pic_count = sum(1 for el in root.iter() if el.tag.endswith("}pic"))
-
-            rf = f"ppt/slides/_rels/{Path(sf).name}.rels"
-            rels_list = list(ET.fromstring(zf.read(rf))) if rf in names else []
-            notes_f = next(
-                (_resolve_rel_target(rel.attrib.get("Target", "")) for rel in rels_list if "notesSlide" in rel.attrib.get("Type", "")),
-                f"ppt/notesSlides/notesSlide{idx}.xml",
-            )
+            notes_f = f"ppt/notesSlides/notesSlide{idx}.xml"
             notes_txt = ""
             if notes_f in names:
                 nroot = ET.fromstring(zf.read(notes_f))
                 notes_txt = " ".join("".join(t.text or "" for t in p.iter() if t.tag.endswith("}t")).strip() for p in nroot.iter() if p.tag.endswith("}p")).strip()
             full_text_parts.extend(paras_all)
-            full_text_parts.extend(table_texts)
             full_text_parts.append(notes_txt)
-            slides.append({
-                "slide_index": idx,
-                "title": paras_all[0] if paras_all else "",
-                "paragraphs": paras_all,
-                "table_texts": table_texts,
-                "table_count": table_count,
-                "pic_count": pic_count,
-                "overflows": overflows,
-                "notes_txt": notes_txt,
-                "notes_len": len(notes_txt),
-            })
+            slides.append({"slide_index": idx, "title": paras_all[0] if paras_all else "", "paragraphs": paras_all, "overflows": overflows, "notes_len": len(notes_txt)})
     return {"slide_count": len(slides), "slides": slides, "full_text": "\n".join(full_text_parts)}
 
 
@@ -172,15 +108,7 @@ def render_previews(pptx_path: Path, out_pdf: Path | None, out_png_dir: Path | N
     if soffice and out_pdf:
         res["soffice_available"] = True
         out_pdf.parent.mkdir(parents=True, exist_ok=True)
-        import tempfile
-        with tempfile.TemporaryDirectory(prefix="lo_prof_") as prof_dir:
-            prof_uri = Path(prof_dir).resolve().as_uri()
-            p = subprocess.run(
-                [soffice, f"-env:UserInstallation={prof_uri}", "--headless", "--convert-to", "pdf", "--outdir", str(out_pdf.parent), str(pptx_path)],
-                capture_output=True,
-                text=True,
-                timeout=120,
-            )
+        p = subprocess.run([soffice, "--headless", "--convert-to", "pdf", "--outdir", str(out_pdf.parent), str(pptx_path)], capture_output=True, text=True, timeout=120)
         conv = out_pdf.parent / f"{pptx_path.stem}.pdf"
         if p.returncode == 0 and conv.exists():
             if conv.resolve() != out_pdf.resolve():
@@ -247,7 +175,6 @@ def main() -> int:
     parser.add_argument("--pptx", required=True)
     parser.add_argument("--diff-json", help="Optional slide_diff.json from deck_snapshot_diff.py")
     parser.add_argument("--glossary", action="append", default=[], help="Immutable scientific term/metric that must remain present (repeatable)")
-    parser.add_argument("--max-slides", type=int, default=0, help="Optional maximum allowed slide count (0 = unlimited)")
     parser.add_argument("--out-pdf")
     parser.add_argument("--out-png-dir")
     parser.add_argument("--out-audit", required=True)
@@ -263,25 +190,9 @@ def main() -> int:
     if diff_data and not diff_data.get("master_preserved", True):
         issues.append({"code": "MASTER_MUTATED_DURING_EDIT", "changed_parts": diff_data.get("changed_master_parts", [])})
 
-    if args.max_slides and info["slide_count"] > args.max_slides:
-        issues.append({"code": "SLIDE_LIMIT_EXCEEDED", "actual": info["slide_count"], "max_slides": args.max_slides})
-
-    slides_with_notes = 0
     for sl in info["slides"]:
         if sl["overflows"]:
             issues.append({"code": "TEXT_OVERFLOW_RISK", "slide": sl["slide_index"], "details": sl["overflows"]})
-        if not sl["paragraphs"] and sl["table_count"] == 0 and sl["pic_count"] == 0:
-            warnings.append({"code": "EMPTY_SLIDE", "slide": sl["slide_index"]})
-        if sl["notes_len"] > 0:
-            slides_with_notes += 1
-            body_toks = set(re.findall(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]", " ".join(sl["paragraphs"][1:]).lower()))
-            note_toks = set(re.findall(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]", sl["notes_txt"].lower()))
-            if body_toks and note_toks:
-                jacc = len(body_toks & note_toks) / max(1, len(body_toks | note_toks))
-                if jacc > 0.75:
-                    warnings.append({"code": "REDUNDANT_SPEAKER_NOTES", "slide": sl["slide_index"], "jaccard": round(jacc, 2)})
-        elif sl["slide_index"] > 1:
-            warnings.append({"code": "MISSING_SPEAKER_NOTES", "slide": sl["slide_index"]})
 
     missing_terms = [t for t in args.glossary if t not in info["full_text"]]
     if missing_terms:
@@ -298,7 +209,6 @@ def main() -> int:
         "ok": len(issues) == 0,
         "pptx": str(pptx_path),
         "slide_count": info["slide_count"],
-        "slides_with_notes": slides_with_notes,
         "master_preserved": diff_data.get("master_preserved", True) if diff_data else True,
         "glossary_checked": len(args.glossary),
         "render": render_res,

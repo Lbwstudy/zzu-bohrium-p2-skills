@@ -47,23 +47,6 @@ def wcag_contrast(hex1: str, hex2: str) -> float:
     return round((hi + 0.05) / (lo + 0.05), 2)
 
 
-def infer_layout_role(lname: str, ltype: str, phs: list[dict[str, Any]], idx: int) -> str:
-    low = (lname or "").lower()
-    lt = (ltype or "").lower()
-    ph_types = {str(p.get("type", "")) for p in phs}
-    if lt in ("title", "titleonly") and ("ctrTitle" in ph_types or "title" in low or idx == 0):
-        return "title"
-    if "sec" in lt or "section" in low or "divider" in low:
-        return "section"
-    if "two" in lt or "two" in low or "compar" in low or "2col" in low:
-        return "two_column"
-    if "blank" in lt or "blank" in low or not phs:
-        return "blank"
-    if "title" in ph_types and ("body" in ph_types or "obj" in ph_types or len(phs) >= 2):
-        return "content"
-    return "content" if idx == 1 else "other"
-
-
 def extract_color_hex(el: ET.Element) -> str | None:
     for ch in el:
         if ch.tag.endswith("}srgbClr") and ch.attrib.get("val"):
@@ -143,136 +126,12 @@ def inspect_template(tpl_path: Path) -> dict[str, Any]:
                             "cy": int(ext.attrib.get("cy", 0)),
                         }
                 phs.append({"type": ph.attrib.get("type", "body"), "idx": ph.attrib.get("idx", "0"), "bbox_emu": bbox})
-            role_guess = infer_layout_role(lname, ltype, phs, idx)
-            layouts_info.append({"layout_index": idx, "file": lf, "name": lname, "type": ltype, "role_guess": role_guess, "placeholders": phs})
-
-        # Build semantic layout map + extract real content layout safe boxes
-        role_map: dict[str, dict[str, Any]] = {}
-        for lo in layouts_info:
-            rg = lo["role_guess"]
-            if rg not in role_map and rg in ("title", "section", "content", "two_column", "blank"):
-                role_map[rg] = {"layout_index": lo["layout_index"], "name": lo["name"], "type": lo["type"]}
-        if "title" not in role_map and layouts_info:
-            role_map["title"] = {"layout_index": 0, "name": layouts_info[0]["name"], "type": layouts_info[0]["type"]}
-        if "content" not in role_map and layouts_info:
-            c_idx = 1 if len(layouts_info) > 1 else 0
-            role_map["content"] = {"layout_index": c_idx, "name": layouts_info[c_idx]["name"], "type": layouts_info[c_idx]["type"]}
-
-        safe_title = {"x": int(cx * 0.055), "y": int(cy * 0.048), "cx": int(cx * 0.89), "cy": int(cy * 0.115)}
-        safe_body = {"x": int(cx * 0.055), "y": int(cy * 0.195), "cx": int(cx * 0.89), "cy": int(cy * 0.675)}
-        safe_footer = {"x": int(cx * 0.055), "y": int(cy * 0.905), "cx": int(cx * 0.78), "cy": int(cy * 0.055)}
-        safe_snum = {"x": int(cx * 0.85), "y": int(cy * 0.905), "cx": int(cx * 0.10), "cy": int(cy * 0.055)}
-
-        content_lo = layouts_info[role_map["content"]["layout_index"]] if layouts_info else None
-        if content_lo:
-            for ph in content_lo["placeholders"]:
-                bb = ph.get("bbox_emu")
-                if not bb or bb["cx"] <= 0 or bb["cy"] <= 0:
-                    continue
-                pt = ph.get("type", "")
-                if pt == "title":
-                    safe_title = {
-                        "x": max(int(cx * 0.03), min(bb["x"], int(cx * 0.20))),
-                        "y": max(int(cy * 0.02), min(bb["y"], int(cy * 0.14))),
-                        "cx": min(bb["cx"], int(cx * 0.94)),
-                        "cy": max(int(cy * 0.09), min(bb["cy"], int(cy * 0.16))),
-                    }
-                elif pt in ("body", "obj"):
-                    safe_body = {
-                        "x": max(int(cx * 0.03), bb["x"]),
-                        "y": max(safe_title["y"] + safe_title["cy"] + int(cy * 0.02), bb["y"]),
-                        "cx": min(bb["cx"], int(cx * 0.94)),
-                        "cy": min(bb["cy"], int(cy * 0.88) - max(safe_title["y"] + safe_title["cy"] + int(cy * 0.02), bb["y"])),
-                    }
-
-        is_dark_theme = rel_luminance(hex_to_rgb(bg_hex)) < 0.35
-
-        # Detect non-placeholder logos/banners on slideMaster & content slideLayout so adapted slides never overlap them
-        master_decorations: list[dict[str, Any]] = []
-        dec_sources: list[str] = []
-        master_files = sorted(n for n in names if re.match(r"^ppt/slideMasters/slideMaster\d+\.xml$", n))
-        if master_files:
-            dec_sources.append(master_files[0])
-        if content_lo and content_lo.get("file"):
-            dec_sources.append(content_lo["file"])
-        for df in dec_sources:
-            droot = ET.fromstring(zf.read(df))
-            sp_tree = droot.find(".//{http://schemas.openxmlformats.org/presentationml/2006/main}spTree")
-            if sp_tree is None:
-                continue
-            for ch in list(sp_tree):
-                tag_l = ch.tag.split("}", 1)[-1]
-                if tag_l not in ("pic", "sp"):
-                    continue
-                if tag_l == "sp" and next((e for e in ch.iter() if e.tag.endswith("}ph")), None) is not None:
-                    continue
-                xfrm = next((e for e in ch.iter() if e.tag.endswith("}xfrm")), None)
-                if xfrm is None:
-                    continue
-                off = next((e for e in xfrm if e.tag.endswith("}off")), None)
-                ext = next((e for e in xfrm if e.tag.endswith("}ext")), None)
-                if off is None or ext is None:
-                    continue
-                dx, dy = int(off.attrib.get("x", 0)), int(off.attrib.get("y", 0))
-                dcx, dcy = int(ext.attrib.get("cx", 0)), int(ext.attrib.get("cy", 0))
-                if dcx <= 0 or dcy <= 0 or (dcx >= cx * 0.92 and dcy >= cy * 0.92):
-                    continue
-                if tag_l == "sp":
-                    sp_pr = next((e for e in ch if e.tag.endswith("}spPr")), None)
-                    has_fill = sp_pr is not None and any(
-                        e.tag.endswith("}solidFill") or e.tag.endswith("}gradFill") for e in sp_pr
-                    )
-                    if not has_fill:
-                        continue
-                kind = "logo" if tag_l == "pic" else "banner"
-                zone = "other"
-                if dy <= cy * 0.20 and dcy <= cy * 0.25:
-                    zone = "top_right" if (dx >= cx * 0.55 and dcx <= cx * 0.40) else ("top_left" if dx <= cx * 0.35 and dcx <= cx * 0.40 else "top")
-                elif dy >= cy * 0.80 and dcy <= cy * 0.20:
-                    zone = "bottom"
-                elif dx <= cx * 0.22 and dcx <= cx * 0.28 and dcy >= cy * 0.40:
-                    zone = "left"
-                dec_entry = {
-                    "source": df,
-                    "kind": kind,
-                    "zone": zone,
-                    "bbox_emu": {"x": dx, "y": dy, "cx": dcx, "cy": dcy},
-                }
-                master_decorations.append(dec_entry)
-                pad_emu = int(cx * 0.015)
-                if zone == "top_right":
-                    max_right = max(safe_title["x"] + int(cx * 0.30), dx - pad_emu)
-                    if safe_title["x"] + safe_title["cx"] > max_right:
-                        safe_title["cx"] = max(int(cx * 0.35), max_right - safe_title["x"])
-                elif zone == "top_left":
-                    min_left = min(int(cx * 0.35), dx + dcx + pad_emu)
-                    if safe_title["x"] < min_left:
-                        delta = min_left - safe_title["x"]
-                        safe_title["x"] = min_left
-                        safe_title["cx"] = max(int(cx * 0.35), safe_title["cx"] - delta)
-                elif zone == "top":
-                    min_top = min(int(cy * 0.22), dy + dcy + int(cy * 0.012))
-                    if safe_title["y"] < min_top:
-                        safe_title["y"] = min_top
-                        safe_body["y"] = max(safe_body["y"], safe_title["y"] + safe_title["cy"] + int(cy * 0.02))
-                elif zone == "bottom":
-                    max_bot = max(int(cy * 0.75), dy - int(cy * 0.012))
-                    if safe_footer["y"] + safe_footer["cy"] > max_bot:
-                        safe_footer["y"] = max(int(cy * 0.78), max_bot - safe_footer["cy"])
-                        safe_snum["y"] = safe_footer["y"]
-                        safe_body["cy"] = max(int(cy * 0.35), safe_footer["y"] - int(cy * 0.025) - safe_body["y"])
-                elif zone == "left":
-                    min_x = min(int(cx * 0.32), dx + dcx + pad_emu)
-                    for box in (safe_title, safe_body, safe_footer):
-                        if box["x"] < min_x:
-                            d_x = min_x - box["x"]
-                            box["x"] = min_x
-                            box["cx"] = max(int(cx * 0.40), box["cx"] - d_x)
+            layouts_info.append({"layout_index": idx, "file": lf, "name": lname, "type": ltype, "placeholders": phs})
 
     aspect = round(cx / max(1, cy), 4)
     return {
         "ok": True,
-        "schema_version": "1.1",
+        "schema_version": "1.0",
         "template_path": str(tpl_path),
         "slide_size": {
             "cx_emu": cx,
@@ -286,17 +145,13 @@ def inspect_template(tpl_path: Path) -> dict[str, Any]:
         },
         "master_and_theme_hashes": master_hashes,
         "theme_colors": colors,
-        "effective_bg_hex": bg_hex,
-        "is_dark_theme": is_dark_theme,
         "wcag_contrast_vs_lt1": wcag_matrix,
         "theme_fonts": fonts,
-        "master_decorations": master_decorations,
-        "recommended_layout_map": role_map,
         "safe_content_box_emu": {
-            "title": safe_title,
-            "body": safe_body,
-            "footer": safe_footer,
-            "slide_num": safe_snum,
+            "title": {"x": int(cx * 0.055), "y": int(cy * 0.055), "cx": int(cx * 0.89), "cy": int(cy * 0.12)},
+            "body": {"x": int(cx * 0.055), "y": int(cy * 0.20), "cx": int(cx * 0.89), "cy": int(cy * 0.66)},
+            "footer": {"x": int(cx * 0.055), "y": int(cy * 0.905), "cx": int(cx * 0.78), "cy": int(cy * 0.06)},
+            "slide_num": {"x": int(cx * 0.85), "y": int(cy * 0.905), "cx": int(cx * 0.10), "cy": int(cy * 0.06)},
         },
         "aspect_migration_guidance": {
             "target_aspect": "16:9" if abs(aspect - 16 / 9) < 0.05 else ("4:3" if abs(aspect - 4 / 3) < 0.05 else "custom"),

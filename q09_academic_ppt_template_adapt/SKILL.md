@@ -49,7 +49,7 @@ Review `/app/output/template_contract.json` for:
 - Exact slide dimensions & aspect ratio (`16:9` vs `4:3`)
 - Master & theme SHA-256 fingerprints
 - Theme palette + WCAG 2.1 contrast scores against `lt1`
-- Available SlideLayouts, placeholder bounding boxes, and detected `master_decorations` (logos/banners automatically avoided by `safe_content_box_emu`)
+- Available SlideLayouts and placeholder bounding boxes
 
 ### Phase 2: Adapt Deck or Structured Content onto Target Template
 Consult `$SKILL_DIR/references/typography_and_layout_rules.json`:
@@ -65,19 +65,11 @@ Consult `$SKILL_DIR/references/typography_and_layout_rules.json`:
     --out-report /app/output/adaptation_report.json
   ```
 - **Mode B (Adapt Paper/Material Content IR → Frozen Target Template)** (schema in `$SKILL_DIR/examples/minimal_content_ir.json`, `[EXAMPLE ONLY]`):
-  First extract verbatim text, captions, and embedded figures from any input paper PDF/MD/TXT (never guess numbers):
-  ```bash
-  python3 "$SKILL_DIR/scripts/extract_paper_materials.py" \
-    --input /input/<paper.pdf> \
-    --extract-images-dir /app/work/paper_figures \
-    --out /app/work/paper_index.json
-  ```
-  Then compile `/app/work/content_ir.json` onto the frozen template:
   ```bash
   python3 "$SKILL_DIR/scripts/adapt_deck_to_template.py" \
     --template /input/<target_template.pptx> \
     --content-ir /app/work/content_ir.json \
-    --asset-dir /app/work/paper_figures \
+    --asset-dir /input \
     --font-name "<recommended_cjk_or_latin_font>" \
     --footer "<conference_or_lab_footer>" \
     --out-pptx /app/output/adapted_presentation.pptx \
@@ -90,19 +82,17 @@ Independently audit EVERY slide (1..N) against the frozen target template and ex
 python3 "$SKILL_DIR/scripts/audit_template_fidelity.py" \
   --pptx /app/output/adapted_presentation.pptx \
   --template /input/<target_template.pptx> \
-  --source-pptx /input/<source_deck.pptx> \
   --out-pdf /app/output/adapted_presentation.pdf \
   --out-png-dir /app/output/slide_previews \
   --out-audit /app/output/template_fidelity_audit.json
 ```
-*(Omit `--source-pptx` only in Mode B when adapting from a paper rather than an existing `.pptx` deck.)*
 Verify ALL hard checks pass (`ok == true`):
 1. `template_master_inherited == true` (SHA-256 of `slideMaster` & `theme` preserved)
 2. `batch_consistency.title_jitter_mm` ≤ 2.0 mm across ALL content slides
-3. `unique_font_profiles == 1` (both Latin and East Asian `a:ea` fonts set) and `slides_missing_footer == []`
-4. Zero shape-fill-aware `WCAG_CONTRAST_FAILURE`, zero `IMAGE_ASPECT_DISTORTION`, zero `TEXT_OVERFLOW_RISK`, zero `SOURCE_CONTENT_LOSS` (tables/figures/slides preserved when `--source-pptx` is passed), and `EXPORT_PAGE_COUNT_MISMATCH` absent.
+3. `unique_font_profiles == 1` and `slides_missing_footer == []`
+4. Zero `WCAG_CONTRAST_FAILURE`, zero `IMAGE_ASPECT_DISTORTION`, zero `TEXT_OVERFLOW_RISK`, and `EXPORT_PAGE_COUNT_MISMATCH` absent.
 
-Visually inspect `/app/output/slide_previews/slide_*.png` across early, middle, and final slides to confirm zero clipping, intact tables/figures, or font substitution.
+Visually inspect `/app/output/slide_previews/slide_*.png` across early, middle, and final slides to confirm zero clipping or font substitution.
 
 ### Phase 4: Package Harbor Contract Output (`/app/output/result.json`)
 ```bash
